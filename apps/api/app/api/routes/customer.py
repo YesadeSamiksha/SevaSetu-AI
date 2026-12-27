@@ -1,0 +1,323 @@
+import secrets
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pymongo.errors import DuplicateKeyError
+
+from app.api.dependencies.auth import (
+    get_user_repository,
+    require_customer,
+    to_public_user,
+)
+from app.api.dependencies.repositories import (
+    get_message_repository,
+    get_notification_repository,
+    get_ticket_repository,
+)
+from app.db.serialization import utc_now
+from app.models.message import MessageChannel, MessageCreate, MessageDocument, SenderRole
+from app.models.notification import NotificationDocument
+from app.models.ticket import TicketCreate, TicketDocument, TicketPriority, TicketStatus
+from app.models.user import UserPublic, UserUpdate
+from app.repositories.message_repository import MessageRepository
+from app.repositories.notification_repository import NotificationRepository
+from app.repositories.ticket_repository import TicketRepository
+from app.repositories.user_repository import UserRepository
+from app.schemas.customer import (
+    CustomerAiChatRequest,
+    CustomerAiChatResponse,
+    CustomerMessageCreateRequest,
+    CustomerProfileUpdate,
+    CustomerTicketCreateRequest,
+    CustomerTicketListResponse,
+)
+
+router = APIRouter(prefix="/api/v1/customer", tags=["Customer"])
+
+
+def _generate_ticket_code() -> str:
+    return f"SS-{secrets.token_hex(3).upper()}"
+
+
+async def _get_owned_ticket(
+    ticket_id: str,
+    customer_id: str,
+    ticket_repo: TicketRepository,
+) -> TicketDocument:
+    ticket = await ticket_repo.get_by_id(ticket_id)
+    if ticket is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ticket not found.",
+        )
+    if ticket.customer_id != customer_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this ticket.",
+        )
+    return ticket
+
+
+async def _create_ticket_with_unique_code(
+    customer: UserPublic,
+    title: str,
+    description: str,
+    order_ref: str | None,
+    category: str,
+    detected_language: str | None,
+    ticket_repo: TicketRepository,
+) -> TicketDocument:
+    sla_deadline = utc_now() + timedelta(hours=24)
+    language = (detected_language or customer.preferred_language).strip()
+
+    for _ in range(3):
+        ticket_payload = TicketCreate(
+            ticket_code=_generate_ticket_code(),
+            customer_id=customer.id,
+            order_ref=order_ref.strip() if order_ref else None,
+            title=title.strip(),
+            description=description.strip(),
+            detected_language=language,
+            category=category.strip(),
+            priority=TicketPriority.MEDIUM,
+            status=TicketStatus.OPEN,
+            sla_deadline=sla_deadline,
+        )
+        try:
+            return await ticket_repo.create(ticket_payload)
+        except DuplicateKeyError:
+            continue
+
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Could not generate a unique ticket code. Please try again.",
+    )
+
+
+@router.get("/profile", response_model=UserPublic)
+async def get_customer_profile(
+    current_user: UserPublic = Depends(require_customer),
+) -> UserPublic:
+    """Return the authenticated customer's profile."""
+    return current_user
+
+
+@router.patch("/profile", response_model=UserPublic)
+async def update_customer_profile(
+    payload: CustomerProfileUpdate,
+    current_user: UserPublic = Depends(require_customer),
+    user_repo: UserRepository = Depends(get_user_repository),
+) -> UserPublic:
+    """Update the authenticated customer's own name or preferred language."""
+    updates = UserUpdate(
+        full_name=payload.full_name.strip() if payload.full_name else None,
+        preferred_language=(
+            payload.preferred_language.strip()
+            if payload.preferred_language
+            else None
+        ),
+    )
+    updated = await user_repo.update(current_user.id, updates)
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer profile not found.",
+        )
+    return to_public_user(updated)
+
+
+@router.post(
+    "/tickets",
+    response_model=TicketDocument,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_customer_ticket(
+    payload: CustomerTicketCreateRequest,
+    current_user: UserPublic = Depends(require_customer),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+) -> TicketDocument:
+    """Create a new support ticket owned by the authenticated customer."""
+    return await _create_ticket_with_unique_code(
+        customer=current_user,
+        title=payload.title,
+        description=payload.description,
+        order_ref=payload.order_ref,
+        category=payload.category,
+        detected_language=payload.detected_language,
+        ticket_repo=ticket_repo,
+    )
+
+
+@router.get("/tickets", response_model=CustomerTicketListResponse)
+async def list_customer_tickets(
+    ticket_status: TicketStatus | None = Query(default=None, alias="status"),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: UserPublic = Depends(require_customer),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+) -> CustomerTicketListResponse:
+    """List tickets owned by the authenticated customer with pagination and status filtering."""
+    items = await ticket_repo.list_by_customer(
+        customer_id=current_user.id,
+        status=ticket_status,
+        skip=skip,
+        limit=limit,
+    )
+    total = await ticket_repo.count_by_customer(
+        customer_id=current_user.id,
+        status=ticket_status,
+    )
+    return CustomerTicketListResponse(
+        items=items,
+        total=total,
+        skip=skip,
+        limit=limit,
+    )
+
+
+@router.get("/tickets/{ticket_id}", response_model=TicketDocument)
+async def get_customer_ticket(
+    ticket_id: str,
+    current_user: UserPublic = Depends(require_customer),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+) -> TicketDocument:
+    """Retrieve a single ticket owned by the authenticated customer."""
+    return await _get_owned_ticket(ticket_id, current_user.id, ticket_repo)
+
+
+@router.get(
+    "/tickets/{ticket_id}/messages",
+    response_model=list[MessageDocument],
+)
+async def list_ticket_messages(
+    ticket_id: str,
+    current_user: UserPublic = Depends(require_customer),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    message_repo: MessageRepository = Depends(get_message_repository),
+) -> list[MessageDocument]:
+    """List conversation messages for a ticket owned by the customer."""
+    ticket = await _get_owned_ticket(ticket_id, current_user.id, ticket_repo)
+    return await message_repo.list_by_ticket(ticket.id)
+
+
+@router.post(
+    "/tickets/{ticket_id}/messages",
+    response_model=MessageDocument,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_ticket_message(
+    ticket_id: str,
+    payload: CustomerMessageCreateRequest,
+    current_user: UserPublic = Depends(require_customer),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    message_repo: MessageRepository = Depends(get_message_repository),
+) -> MessageDocument:
+    """Persist a customer message on an owned ticket without fabricating AI replies."""
+    ticket = await _get_owned_ticket(ticket_id, current_user.id, ticket_repo)
+    message_payload = MessageCreate(
+        ticket_id=ticket.id,
+        sender_role=SenderRole.CUSTOMER,
+        sender_id=current_user.id,
+        original_text=payload.original_text.strip(),
+        language=(payload.language or current_user.preferred_language).strip(),
+        channel=payload.channel,
+    )
+    return await message_repo.create(message_payload)
+
+
+@router.get("/notifications", response_model=list[NotificationDocument])
+async def list_customer_notifications(
+    unread_only: bool = Query(default=False),
+    current_user: UserPublic = Depends(require_customer),
+    notification_repo: NotificationRepository = Depends(
+        get_notification_repository
+    ),
+) -> list[NotificationDocument]:
+    """List notifications belonging to the authenticated customer."""
+    return await notification_repo.list_by_user(
+        user_id=current_user.id,
+        unread_only=unread_only,
+    )
+
+
+@router.patch(
+    "/notifications/{notification_id}/read",
+    response_model=NotificationDocument,
+)
+async def mark_notification_read(
+    notification_id: str,
+    current_user: UserPublic = Depends(require_customer),
+    notification_repo: NotificationRepository = Depends(
+        get_notification_repository
+    ),
+) -> NotificationDocument:
+    """Mark one of the authenticated customer's notifications as read."""
+    notification = await notification_repo.get_by_id(notification_id)
+    if notification is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notification not found.",
+        )
+    if notification.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to modify this notification.",
+        )
+    updated = await notification_repo.mark_as_read(notification_id)
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notification not found.",
+        )
+    return updated
+
+
+@router.post("/ai-chat", response_model=CustomerAiChatResponse)
+async def customer_ai_chat_intake(
+    payload: CustomerAiChatRequest,
+    current_user: UserPublic = Depends(require_customer),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    message_repo: MessageRepository = Depends(get_message_repository),
+) -> CustomerAiChatResponse:
+    """Persist an incoming customer message and return a placeholder until Sarvam AI is integrated."""
+    language = (
+        payload.preferred_language or current_user.preferred_language
+    ).strip()
+
+    if payload.ticket_id is not None:
+        ticket = await _get_owned_ticket(
+            payload.ticket_id, current_user.id, ticket_repo
+        )
+    else:
+        snippet = payload.message.strip()[:80]
+        ticket = await _create_ticket_with_unique_code(
+            customer=current_user,
+            title=snippet if len(snippet) >= 3 else "Customer Support Inquiry",
+            description=payload.message.strip(),
+            order_ref=None,
+            category="general",
+            detected_language=language,
+            ticket_repo=ticket_repo,
+        )
+
+    persisted = await message_repo.create(
+        MessageCreate(
+            ticket_id=ticket.id,
+            sender_role=SenderRole.CUSTOMER,
+            sender_id=current_user.id,
+            original_text=payload.message.strip(),
+            language=language,
+            channel=MessageChannel.CHAT,
+        )
+    )
+
+    return CustomerAiChatResponse(
+        status="placeholder",
+        ai_integrated=False,
+        ticket_id=ticket.id,
+        persisted_message=persisted,
+        placeholder_reply=(
+            "Your message has been recorded. Automated AI responses will be "
+            "enabled once the Sarvam AI engine is integrated in a later milestone."
+        ),
+    )
