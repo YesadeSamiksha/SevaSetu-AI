@@ -8,7 +8,9 @@ import {
   SlidersHorizontal,
   Users,
 } from "lucide-react";
+import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { getInitials } from "@/lib/api/auth";
 import { AdminKpiGrid } from "@/components/admin/AdminKpiGrid";
 import { ComplaintTrendsChart } from "@/components/admin/ComplaintTrendsChart";
 import { TicketCategoryCard } from "@/components/admin/TicketCategoryCard";
@@ -18,7 +20,6 @@ import {
   ADMIN_ACTIVITY,
   ADMIN_KPIS,
   ADMIN_NOTIFICATIONS,
-  ADMIN_USER,
   COMPLAINT_TRENDS,
   EMPLOYEE_WORKLOAD,
   TICKET_CATEGORIES,
@@ -34,6 +35,26 @@ const navItems: SidebarNavItem[] = [
 ];
 
 export default function AdminDashboardPage() {
+  return (
+    <AuthGuard requiredRole="admin">
+      {(authUser) => (
+        <AdminDashboardContent
+          user={{
+            initials: getInitials(authUser.full_name),
+            name: authUser.full_name,
+            roleLabel: "Administrator",
+          }}
+        />
+      )}
+    </AuthGuard>
+  );
+}
+
+function AdminDashboardContent({
+  user,
+}: {
+  user: { initials: string; name: string; roleLabel: string };
+}) {
   const [activeNavId, setActiveNavId] = useState("overview");
 
   return (
@@ -42,7 +63,7 @@ export default function AdminDashboardPage() {
       navItems={navItems}
       activeNavId={activeNavId}
       onSelectNav={setActiveNavId}
-      user={ADMIN_USER}
+      user={user}
       notifications={ADMIN_NOTIFICATIONS}
       headerRight={
         <span className="hidden sm:inline-flex items-center px-3 py-1.5 rounded border border-border bg-background font-body text-body-sm text-secondary-text">

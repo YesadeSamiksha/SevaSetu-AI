@@ -2,8 +2,11 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Bell, LogOut, Menu, X } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { logoutUser } from "@/lib/api/auth";
+import { clearAuthToken, getAuthToken } from "@/lib/auth-storage";
 import type {
   DashboardUser,
   NotificationItem,
@@ -31,8 +34,18 @@ export function DashboardShell({
   headerRight,
   children,
 }: DashboardShellProps) {
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+
+  const handleSignOut = async () => {
+    const token = getAuthToken();
+    if (token) {
+      await logoutUser(token).catch(() => undefined);
+    }
+    clearAuthToken();
+    router.replace("/login");
+  };
 
   return (
     <div className="bg-background text-on-background font-body antialiased min-h-screen flex">
@@ -123,13 +136,14 @@ export function DashboardShell({
               </p>
             </div>
           </div>
-          <Link
-            href="/login"
-            className="flex items-center gap-2 px-3 py-1.5 rounded text-secondary-text hover:text-dark-text hover:bg-surface-subtle font-body text-body-sm"
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="flex items-center gap-2 px-3 py-1.5 rounded text-secondary-text hover:text-dark-text hover:bg-surface-subtle font-body text-body-sm w-full text-left cursor-pointer"
           >
             <LogOut className="h-[18px] w-[18px]" aria-hidden="true" />
             <span>Sign out</span>
-          </Link>
+          </button>
         </div>
       </aside>
 

@@ -8,14 +8,15 @@ import {
   Inbox,
   Sparkles,
 } from "lucide-react";
+import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { getInitials } from "@/lib/api/auth";
 import { EmployeeSummaryCards } from "@/components/employee/EmployeeSummaryCards";
 import { EmployeeTicketQueue } from "@/components/employee/EmployeeTicketQueue";
 import { EmployeeRecentActivity } from "@/components/employee/EmployeeRecentActivity";
 import { EmployeeAiCopilotPanel } from "@/components/employee/EmployeeAiCopilotPanel";
 import {
   EMPLOYEE_NOTIFICATIONS,
-  EMPLOYEE_USER,
   INITIAL_EMPLOYEE_ACTIVITY,
   INITIAL_EMPLOYEE_TICKETS,
 } from "@/lib/mock-employee-data";
@@ -26,6 +27,26 @@ import type {
 } from "@/types/dashboard";
 
 export default function EmployeeDashboardPage() {
+  return (
+    <AuthGuard requiredRole="employee">
+      {(authUser) => (
+        <EmployeeDashboardContent
+          user={{
+            initials: getInitials(authUser.full_name),
+            name: authUser.full_name,
+            roleLabel: "Support Specialist",
+          }}
+        />
+      )}
+    </AuthGuard>
+  );
+}
+
+function EmployeeDashboardContent({
+  user,
+}: {
+  user: { initials: string; name: string; roleLabel: string };
+}) {
   const [activeNavId, setActiveNavId] = useState("assigned");
   const [tickets, setTickets] = useState<EmployeeTicket[]>(
     INITIAL_EMPLOYEE_TICKETS
@@ -106,7 +127,7 @@ export default function EmployeeDashboardPage() {
         if (id === "pending") setActiveTab("pending");
         if (id === "resolved") setActiveTab("resolved");
       }}
-      user={EMPLOYEE_USER}
+      user={user}
       notifications={EMPLOYEE_NOTIFICATIONS}
       headerRight={
         <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">

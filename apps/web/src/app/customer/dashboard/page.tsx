@@ -14,7 +14,9 @@ import {
   ReceiptText,
   Truck,
 } from "lucide-react";
+import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { getInitials } from "@/lib/api/auth";
 import { Button } from "@/components/ui/Button";
 import { LanguageSelector } from "@/components/ui/LanguageSelector";
 import { CustomerComplaintsTable } from "@/components/customer/CustomerComplaintsTable";
@@ -22,7 +24,6 @@ import { CustomerChatModal } from "@/components/customer/CustomerChatModal";
 import {
   CUSTOMER_LANGUAGES,
   CUSTOMER_NOTIFICATIONS,
-  CUSTOMER_USER,
   INITIAL_CUSTOMER_COMPLAINTS,
 } from "@/lib/mock-customer-data";
 import type {
@@ -59,6 +60,26 @@ const shortcuts = [
 ];
 
 export default function CustomerDashboardPage() {
+  return (
+    <AuthGuard requiredRole="customer">
+      {(authUser) => (
+        <CustomerDashboardContent
+          user={{
+            initials: getInitials(authUser.full_name),
+            name: authUser.full_name,
+            roleLabel: "Customer Account",
+          }}
+        />
+      )}
+    </AuthGuard>
+  );
+}
+
+function CustomerDashboardContent({
+  user,
+}: {
+  user: { initials: string; name: string; roleLabel: string };
+}) {
   const [activeNavId, setActiveNavId] = useState("home");
   const [language, setLanguage] = useState<LanguageCode>("en");
   const [complaints, setComplaints] = useState<CustomerComplaint[]>(
@@ -110,7 +131,7 @@ export default function CustomerDashboardPage() {
           setChatState({ open: true, mode: "chat" });
         }
       }}
-      user={CUSTOMER_USER}
+      user={user}
       notifications={CUSTOMER_NOTIFICATIONS}
       headerRight={
         <LanguageSelector
@@ -127,7 +148,7 @@ export default function CustomerDashboardPage() {
       >
         <div>
           <h1 className="font-headline text-headline-md text-dark-text">
-            Welcome back, Aarav
+            Welcome back, {user.name.split(" ")[0]}
           </h1>
           <p className="font-body text-body-md text-secondary-text mt-1">
             Get instant answers from our multilingual AI assistant or track your

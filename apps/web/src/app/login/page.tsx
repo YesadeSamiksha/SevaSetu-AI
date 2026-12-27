@@ -2,10 +2,18 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { CheckCircle2, Lock, Mail } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, CheckCircle2, Lock, Mail } from "lucide-react";
 import { AuthShell } from "@/components/layout/AuthShell";
 import { Button } from "@/components/ui/Button";
 import { FormInput } from "@/components/ui/FormInput";
+import {
+  fetchCurrentUser,
+  getDashboardPathForRole,
+  loginUser,
+} from "@/lib/api/auth";
+import { ApiError } from "@/lib/api/client";
+import { clearAuthToken, saveAuthToken } from "@/lib/auth-storage";
 
 interface LoginErrors {
   email?: string;
@@ -13,11 +21,18 @@ interface LoginErrors {
 }
 
 export default function LoginPage() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
   const [errors, setErrors] = useState<LoginErrors>({});
-  const [submitted, setSubmitted] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [registeredNotice, setRegisteredNotice] = useState(() =>
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("registered") === "1"
+      : false
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const validate = (): LoginErrors => {
     const nextErrors: LoginErrors = {};
@@ -29,21 +44,42 @@ export default function LoginPage() {
     }
     if (!password) {
       nextErrors.password = "Password is required.";
-    } else if (password.length < 6) {
-      nextErrors.password = "Password must be at least 6 characters.";
     }
     return nextErrors;
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSubmitting) return;
+
     const nextErrors = validate();
     setErrors(nextErrors);
+    setApiError(null);
+    setRegisteredNotice(false);
+
     if (Object.keys(nextErrors).length > 0) {
-      setSubmitted(false);
       return;
     }
-    setSubmitted(true);
+
+    setIsSubmitting(true);
+    try {
+      const loginRes = await loginUser({
+        email: email.trim(),
+        password,
+      });
+      saveAuthToken(loginRes.access_token, rememberMe);
+
+      const me = await fetchCurrentUser(loginRes.access_token);
+      router.replace(getDashboardPathForRole(me.role));
+    } catch (err) {
+      clearAuthToken();
+      if (err instanceof ApiError) {
+        setApiError(err.message);
+      } else {
+        setApiError("Sign in failed. Please check your credentials and try again.");
+      }
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -56,6 +92,34 @@ export default function LoginPage() {
           From Customer Complaints to Intelligent Resolutions.
         </p>
       </div>
+
+      {registeredNotice && (
+        <div
+          role="status"
+          className="p-3.5 rounded bg-success-container text-on-success-container border border-border flex items-start gap-2.5"
+        >
+          <CheckCircle2
+            className="h-4 w-4 text-accent-text shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <p className="font-body text-body-sm">
+            Account created successfully. Sign in with your email and password.
+          </p>
+        </div>
+      )}
+
+      {apiError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded bg-error-container text-on-error-container border border-border flex items-start gap-2.5"
+        >
+          <AlertCircle
+            className="h-4 w-4 text-error shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <p className="font-body text-body-sm">{apiError}</p>
+        </div>
+      )}
 
       <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
         <FormInput
@@ -114,31 +178,16 @@ export default function LoginPage() {
           </Link>
         </div>
 
-        <Button type="submit" variant="primary" size="lg" className="mt-2 w-full">
-          Sign in
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          disabled={isSubmitting}
+          className="mt-2 w-full"
+        >
+          {isSubmitting ? "Signing in…" : "Sign in"}
         </Button>
       </form>
-
-      {submitted && (
-        <div
-          role="status"
-          className="p-4 rounded bg-success-container text-on-success-container border border-border flex items-start gap-3"
-        >
-          <CheckCircle2
-            className="h-5 w-5 text-accent-text shrink-0 mt-0.5"
-            aria-hidden="true"
-          />
-          <div className="flex flex-col gap-1">
-            <p className="font-label text-label-md text-on-success-container">
-              UI Preview Only — Validation Passed
-            </p>
-            <p className="font-body text-body-sm">
-              Authentication is currently frontend-only. Backend sign-in will be
-              connected in a later milestone.
-            </p>
-          </div>
-        </div>
-      )}
 
       <div className="pt-4 border-t border-border text-center">
         <p className="font-body text-body-sm text-secondary-text">

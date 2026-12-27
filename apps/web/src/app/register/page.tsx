@@ -2,10 +2,13 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { CheckCircle2, Mail } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, CheckCircle2, Mail } from "lucide-react";
 import { AuthShell } from "@/components/layout/AuthShell";
 import { Button } from "@/components/ui/Button";
 import { FormInput } from "@/components/ui/FormInput";
+import { registerUser } from "@/lib/api/auth";
+import { ApiError } from "@/lib/api/client";
 
 type UserRole = "customer" | "employee";
 
@@ -17,18 +20,21 @@ interface RegisterErrors {
 }
 
 export default function RegisterPage() {
+  const router = useRouter();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [role, setRole] = useState<UserRole>("customer");
   const [errors, setErrors] = useState<RegisterErrors>({});
-  const [submitted, setSubmitted] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const validate = (): RegisterErrors => {
     const nextErrors: RegisterErrors = {};
-    if (!fullName.trim()) {
-      nextErrors.fullName = "Full name is required.";
+    if (!fullName.trim() || fullName.trim().length < 2) {
+      nextErrors.fullName = "Full name must be at least 2 characters.";
     }
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
@@ -49,15 +55,41 @@ export default function RegisterPage() {
     return nextErrors;
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSubmitting) return;
+
     const nextErrors = validate();
     setErrors(nextErrors);
+    setApiError(null);
+    setSuccessMessage(null);
+
     if (Object.keys(nextErrors).length > 0) {
-      setSubmitted(false);
       return;
     }
-    setSubmitted(true);
+
+    setIsSubmitting(true);
+    try {
+      const response = await registerUser({
+        full_name: fullName.trim(),
+        email: email.trim(),
+        password,
+        role,
+      });
+      setSuccessMessage(
+        `${response.message} Redirecting to sign in…`
+      );
+      setTimeout(() => {
+        router.push("/login?registered=1");
+      }, 900);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setApiError(err.message);
+      } else {
+        setApiError("Registration failed. Please try again.");
+      }
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -70,6 +102,32 @@ export default function RegisterPage() {
           Join Seva Setu AI as a customer or support team employee.
         </p>
       </div>
+
+      {apiError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded bg-error-container text-on-error-container border border-border flex items-start gap-2.5"
+        >
+          <AlertCircle
+            className="h-4 w-4 text-error shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <p className="font-body text-body-sm">{apiError}</p>
+        </div>
+      )}
+
+      {successMessage && (
+        <div
+          role="status"
+          className="p-3.5 rounded bg-success-container text-on-success-container border border-border flex items-start gap-2.5"
+        >
+          <CheckCircle2
+            className="h-4 w-4 text-accent-text shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <p className="font-body text-body-sm">{successMessage}</p>
+        </div>
+      )}
 
       <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
         <FormInput
@@ -203,31 +261,16 @@ export default function RegisterPage() {
           </span>
         </fieldset>
 
-        <Button type="submit" variant="primary" size="lg" className="mt-2 w-full">
-          Create account
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          disabled={isSubmitting}
+          className="mt-2 w-full"
+        >
+          {isSubmitting ? "Creating account…" : "Create account"}
         </Button>
       </form>
-
-      {submitted && (
-        <div
-          role="status"
-          className="p-4 rounded bg-success-container text-on-success-container border border-border flex items-start gap-3"
-        >
-          <CheckCircle2
-            className="h-5 w-5 text-accent-text shrink-0 mt-0.5"
-            aria-hidden="true"
-          />
-          <div className="flex flex-col gap-1">
-            <p className="font-label text-label-md text-on-success-container">
-              UI Preview Only — Registration Validated ({role})
-            </p>
-            <p className="font-body text-body-sm">
-              Account creation is currently frontend-only and does not persist to
-              a database yet.
-            </p>
-          </div>
-        </div>
-      )}
 
       <div className="pt-4 border-t border-border text-center">
         <p className="font-body text-body-sm text-secondary-text">
