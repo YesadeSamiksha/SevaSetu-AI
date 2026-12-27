@@ -75,6 +75,8 @@ export default function CustomerDashboardPage() {
   );
 }
 
+const ACTIVE_CHAT_TICKET_KEY = "sevasetu_active_chat_ticket_id";
+
 function CustomerDashboardContent({
   user,
 }: {
@@ -82,16 +84,30 @@ function CustomerDashboardContent({
 }) {
   const [activeNavId, setActiveNavId] = useState("home");
   const [language, setLanguage] = useState<LanguageCode>("en");
-  const [complaints, setComplaints] = useState<CustomerComplaint[]>(
+  const [complaints] = useState<CustomerComplaint[]>(
     INITIAL_CUSTOMER_COMPLAINTS
   );
   const [selectedComplaint, setSelectedComplaint] =
     useState<CustomerComplaint | null>(null);
+  const [activeTicketId, setActiveTicketId] = useState<string | null>(() =>
+    typeof window !== "undefined"
+      ? window.sessionStorage.getItem(ACTIVE_CHAT_TICKET_KEY)
+      : null
+  );
   const [chatState, setChatState] = useState<{
     open: boolean;
-    mode: "chat" | "voice";
     topic?: string;
-  }>({ open: false, mode: "chat" });
+  }>({ open: false });
+
+  const handleTicketIdChange = (nextId: string | null) => {
+    setActiveTicketId(nextId);
+    if (typeof window === "undefined") return;
+    if (nextId) {
+      window.sessionStorage.setItem(ACTIVE_CHAT_TICKET_KEY, nextId);
+    } else {
+      window.sessionStorage.removeItem(ACTIVE_CHAT_TICKET_KEY);
+    }
+  };
 
   const navItems: SidebarNavItem[] = [
     { id: "home", label: "Home", href: "#top", icon: Home },
@@ -108,16 +124,11 @@ function CustomerDashboardContent({
     { id: "help", label: "Help Center", href: "#complaints", icon: HelpCircle },
   ];
 
-  const handleCreateMockComplaint = (summary: string) => {
-    const nextNumber = 4822 + complaints.length;
-    const newItem: CustomerComplaint = {
-      id: `#SS-${nextNumber}`,
-      summary,
-      orderId: "ORD-9140",
-      status: "Pending",
-      lastUpdated: "Just now",
-    };
-    setComplaints((prev) => [newItem, ...prev]);
+  const handleNavSelect = (id: string) => {
+    setActiveNavId(id);
+    if (id === "ai-chat") {
+      setChatState({ open: true });
+    }
   };
 
   return (
@@ -125,12 +136,7 @@ function CustomerDashboardContent({
       portalTitle="Customer Portal"
       navItems={navItems}
       activeNavId={activeNavId}
-      onSelectNav={(id) => {
-        setActiveNavId(id);
-        if (id === "ai-chat") {
-          setChatState({ open: true, mode: "chat" });
-        }
-      }}
+      onSelectNav={handleNavSelect}
       user={user}
       notifications={CUSTOMER_NOTIFICATIONS}
       headerRight={
@@ -187,7 +193,7 @@ function CustomerDashboardContent({
             type="button"
             variant="primary"
             size="lg"
-            onClick={() => setChatState({ open: true, mode: "chat" })}
+            onClick={() => setChatState({ open: true })}
           >
             <MessageSquare className="h-[18px] w-[18px]" aria-hidden="true" />
             <span>Start AI Support Chat</span>
@@ -196,7 +202,7 @@ function CustomerDashboardContent({
             type="button"
             variant="secondary"
             size="lg"
-            onClick={() => setChatState({ open: true, mode: "voice" })}
+            onClick={() => setChatState({ open: true })}
           >
             <Mic className="h-[18px] w-[18px] text-accent-text" aria-hidden="true" />
             <span>Voice Help</span>
@@ -215,7 +221,7 @@ function CustomerDashboardContent({
               key={title}
               type="button"
               onClick={() =>
-                setChatState({ open: true, mode: "chat", topic: title })
+                setChatState({ open: true, topic: title })
               }
               className="text-left bg-surface border border-border rounded-md p-4 flex flex-col gap-2 hover:border-primary transition-colors duration-state-change cursor-pointer"
             >
@@ -262,7 +268,6 @@ function CustomerDashboardContent({
             onClick={() =>
               setChatState({
                 open: true,
-                mode: "chat",
                 topic: `Follow up on ${selectedComplaint.id}`,
               })
             }
@@ -272,16 +277,17 @@ function CustomerDashboardContent({
         </div>
       )}
 
-      {/* Frontend-only AI Chat Modal */}
+      {/* Backend-connected Customer AI Chat Modal */}
       {chatState.open && (
         <CustomerChatModal
-          key={`${chatState.mode}-${chatState.topic ?? "default"}-${language}`}
+          key={chatState.topic ?? "default"}
           open={chatState.open}
-          initialMode={chatState.mode}
           initialTopic={chatState.topic}
           language={language}
-          onClose={() => setChatState({ open: false, mode: "chat" })}
-          onCreateMockComplaint={handleCreateMockComplaint}
+          onLanguageChange={setLanguage}
+          ticketId={activeTicketId}
+          onTicketIdChange={handleTicketIdChange}
+          onClose={() => setChatState({ open: false })}
         />
       )}
     </DashboardShell>

@@ -32,6 +32,7 @@ from app.services.ai.exceptions import (
     SarvamBadRequestError,
     SarvamConfigurationError,
     SarvamInsufficientCreditsError,
+    SarvamProviderError,
     SarvamRateLimitError,
     SarvamTimeoutError,
 )
@@ -96,6 +97,41 @@ async def test_sarvam_client_missing_key_and_error_mapping() -> None:
     with pytest.raises(SarvamTimeoutError):
         await client_timeout.post_json("/v2/chat/completions", {"model": "sarvam-105b"})
 
+    # 400 Bad Request -> SarvamBadRequestError (not retried)
+    calls_400 = 0
+
+    def handler_400(_: httpx2.Request) -> httpx2.Response:
+        nonlocal calls_400
+        calls_400 += 1
+        return httpx2.Response(400, json={"error": {"code": "bad_request", "message": "Invalid"}})
+
+    client_400 = SarvamClient(
+        api_key="sk_test_dummy",
+        max_retries=2,
+        transport=httpx2.MockTransport(handler_400),
+    )
+    with pytest.raises(SarvamBadRequestError):
+        await client_400.post_json("/v2/chat/completions", {"model": "sarvam-105b"})
+    assert calls_400 == 1
+
+    # 503 Provider Outage -> SarvamProviderError
+    client_503 = SarvamClient(
+        api_key="sk_test_dummy",
+        max_retries=0,
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(503, json={"error": "down"})),
+    )
+    with pytest.raises(SarvamProviderError):
+        await client_503.post_json("/v2/chat/completions", {"model": "sarvam-105b"})
+
+    # Malformed JSON -> SarvamProviderError
+    client_bad_json = SarvamClient(
+        api_key="sk_test_dummy",
+        max_retries=0,
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, text="<html>not json</html>")),
+    )
+    with pytest.raises(SarvamProviderError):
+        await client_bad_json.post_json("/v2/chat/completions", {"model": "sarvam-105b"})
+
 
 @pytest.mark.asyncio
 async def test_chat_and_translation_services() -> None:
@@ -103,6 +139,7 @@ async def test_chat_and_translation_services() -> None:
         body = json.loads(request.content.decode("utf-8"))
         assert request.url.path == "/v2/chat/completions"
         assert body["model"] == "sarvam-105b"
+        assert body["max_tokens"] >= 1500
         assert len(body["messages"]) <= 4  # system + bounded history
         return httpx2.Response(
             200,

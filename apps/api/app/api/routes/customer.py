@@ -315,32 +315,57 @@ async def customer_ai_chat_intake(
             ticket_repo=ticket_repo,
         )
 
+    cleaned_message = payload.message.strip()
     prior_messages = await message_repo.list_by_ticket(ticket.id, limit=20)
+
+    # Avoid duplicate customer message persistence when retrying after a transient AI failure.
+    last_message = prior_messages[-1] if prior_messages else None
+    is_duplicate_retry = (
+        last_message is not None
+        and last_message.sender_role == SenderRole.CUSTOMER
+        and last_message.original_text == cleaned_message
+    )
+
+    if is_duplicate_retry and last_message is not None:
+        persisted_customer = last_message
+        history_source = prior_messages[-10:]
+    else:
+        persisted_customer = await message_repo.create(
+            MessageCreate(
+                ticket_id=ticket.id,
+                sender_role=SenderRole.CUSTOMER,
+                sender_id=current_user.id,
+                original_text=cleaned_message,
+                language=language,
+                channel=MessageChannel.CHAT,
+            )
+        )
+        history_source = [
+            *prior_messages[-9:],
+            persisted_customer,
+        ]
+
     history = [
         ChatMessageInput(
             role="assistant" if m.sender_role == SenderRole.AI else "user",
             content=m.original_text,
         )
-        for m in prior_messages[-9:]
+        for m in history_source
     ]
-    history.append(
-        ChatMessageInput(role="user", content=payload.message.strip())
-    )
 
-    persisted_customer = await message_repo.create(
-        MessageCreate(
-            ticket_id=ticket.id,
-            sender_role=SenderRole.CUSTOMER,
-            sender_id=current_user.id,
-            original_text=payload.message.strip(),
-            language=language,
-            channel=MessageChannel.CHAT,
-        )
+    contextual_prompt = (
+        f"{CUSTOMER_SUPPORT_SYSTEM_PROMPT}\n\n"
+        f"Verified Ticket Context:\n"
+        f"- Ticket Code: {ticket.ticket_code}\n"
+        f"- Status: {ticket.status.value}\n"
+        f"- Category: {ticket.category}\n"
+        f"- Order Reference: {ticket.order_ref or 'Not provided'}\n"
+        f"- Preferred Language: {language}"
     )
 
     try:
         chat_result = await chat_service.generate_reply(
-            system_prompt=CUSTOMER_SUPPORT_SYSTEM_PROMPT,
+            system_prompt=contextual_prompt,
             history=history,
         )
         reply_text = chat_result.content

@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 
-export type LanguageCode = "en" | "hi" | "ta" | "bn";
+export type LanguageCode = "en" | "hi" | "mr" | "ta" | "bn";
 
 export interface LanguageOption {
   code: LanguageCode;

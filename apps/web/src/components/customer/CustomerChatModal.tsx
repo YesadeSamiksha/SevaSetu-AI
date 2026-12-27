@@ -1,57 +1,91 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Bot, Mic, MicOff, PlusCircle, Send, X } from "lucide-react";
-import { Button } from "@/components/ui/Button";
 import {
-  CUSTOMER_LANGUAGES,
-  MOCK_AI_REPLIES,
-} from "@/lib/mock-customer-data";
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  Bot,
+  Plus,
+  RotateCcw,
+  Send,
+  X,
+} from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { LanguageSelector } from "@/components/ui/LanguageSelector";
+import { ApiError } from "@/lib/api/client";
+import {
+  fetchTicketMessages,
+  sendCustomerAiChat,
+  type BackendChatMessage,
+} from "@/lib/api/customer-chat";
+import { clearAuthToken } from "@/lib/auth-storage";
+import { CUSTOMER_LANGUAGES } from "@/lib/mock-customer-data";
 import type { ChatMessage, LanguageCode } from "@/types/dashboard";
 
 interface CustomerChatModalProps {
   open: boolean;
-  initialMode: "chat" | "voice";
   initialTopic?: string;
   language: LanguageCode;
+  onLanguageChange: (code: LanguageCode) => void;
+  ticketId: string | null;
+  onTicketIdChange: (ticketId: string | null) => void;
   onClose: () => void;
-  onCreateMockComplaint: (summary: string) => void;
 }
 
+const CHAT_LANGUAGES = CUSTOMER_LANGUAGES.filter((l) =>
+  ["en", "hi", "mr"].includes(l.code)
+);
+
 const quickPrompts = [
-  "Check status of #SS-4821",
-  "Request refund for ORD-9102",
-  "Download GST invoice",
+  "Check my order or complaint status",
+  "I was charged twice on my invoice",
+  "Escalate my request to support",
 ];
+
+function formatTimestamp(isoOrText: string): string {
+  const date = new Date(isoOrText);
+  if (Number.isNaN(date.getTime())) return isoOrText;
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function mapBackendMessage(msg: BackendChatMessage): ChatMessage {
+  return {
+    id: msg.id,
+    sender: msg.sender_role === "ai" ? "ai" : "user",
+    text: msg.translated_text || msg.original_text,
+    timestamp: formatTimestamp(msg.created_at),
+  };
+}
 
 export function CustomerChatModal({
   open,
-  initialMode,
   initialTopic,
   language,
+  onLanguageChange,
+  ticketId,
+  onTicketIdChange,
   onClose,
-  onCreateMockComplaint,
 }: CustomerChatModalProps) {
-  const activeLang =
-    CUSTOMER_LANGUAGES.find((l) => l.code === language) ?? CUSTOMER_LANGUAGES[0];
+  const router = useRouter();
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState(() =>
+    initialTopic ? `I need help with: ${initialTopic}` : ""
+  );
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [failedMessage, setFailedMessage] = useState<string | null>(null);
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
-    {
-      id: "m-welcome",
-      sender: "ai",
-      text: initialTopic
-        ? `${activeLang.greeting} (Topic: ${initialTopic})`
-        : activeLang.greeting,
-      timestamp: "Just now",
-    },
-  ]);
-  const [input, setInput] = useState("");
-  const [isThinking, setIsThinking] = useState(false);
-  const [voiceActive, setVoiceActive] = useState(initialMode === "voice");
-  const [complaintLogged, setComplaintLogged] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const localIdRef = useRef(0);
 
-  const msgCounterRef = useRef(1);
-
+  // Close on Escape key
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -61,55 +95,149 @@ export function CustomerChatModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
+  // Load existing conversation messages when ticketId is present
+  useEffect(() => {
+    if (!open || !ticketId) return;
 
-  const nextId = (prefix: string) => {
-    msgCounterRef.current += 1;
-    return `${prefix}-${msgCounterRef.current}`;
-  };
-
-  const sendMessage = (text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed || isThinking) return;
-
-    const userMsg: ChatMessage = {
-      id: nextId("u"),
-      sender: "user",
-      text: trimmed,
-      timestamp: "Just now",
+    let cancelled = false;
+    const loadHistory = async () => {
+      setIsLoadingHistory(true);
+      setErrorMessage(null);
+      try {
+        const history = await fetchTicketMessages(ticketId);
+        if (cancelled) return;
+        setMessages(history.map(mapBackendMessage));
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          clearAuthToken();
+          onClose();
+          router.replace("/login");
+          return;
+        }
+        if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          onTicketIdChange(null);
+          setMessages([]);
+          return;
+        }
+        setErrorMessage(
+          err instanceof ApiError
+            ? err.message
+            : "Unable to load conversation history."
+        );
+      } finally {
+        if (!cancelled) setIsLoadingHistory(false);
+      }
     };
 
-    setMessages((prev) => [...prev, userMsg]);
-    setInput("");
-    setIsThinking(true);
+    void loadHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, ticketId, onClose, onTicketIdChange, router]);
 
-    setTimeout(() => {
-      const replyMsg: ChatMessage = {
-        id: nextId("a"),
-        sender: "ai",
-        text: MOCK_AI_REPLIES[language],
-        timestamp: "Just now",
+  // Smooth scroll to latest message
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, isSending, isLoadingHistory]);
+
+  if (!open) return null;
+
+  const sendMessage = async (text: string, isRetry = false) => {
+    const trimmed = text.trim();
+    if (!trimmed || isSending) return;
+
+    setErrorMessage(null);
+    setFailedMessage(null);
+
+    let tempId = "";
+    if (!isRetry) {
+      localIdRef.current += 1;
+      tempId = `local-${localIdRef.current}`;
+      const optimisticUserMsg: ChatMessage = {
+        id: tempId,
+        sender: "user",
+        text: trimmed,
+        timestamp: "Sending…",
       };
-      setMessages((prev) => [...prev, replyMsg]);
-      setIsThinking(false);
-    }, 550);
+      setMessages((prev) => [...prev, optimisticUserMsg]);
+      setInput("");
+    }
+
+    setIsSending(true);
+    try {
+      const response = await sendCustomerAiChat({
+        message: trimmed,
+        ticket_id: ticketId ?? undefined,
+        preferred_language: language,
+      });
+
+      if (response.ticket_id !== ticketId) {
+        onTicketIdChange(response.ticket_id);
+      }
+
+      const persistedUser = mapBackendMessage(response.persisted_message);
+      const aiMsg: ChatMessage = {
+        id: response.ai_message.id,
+        sender: "ai",
+        text: response.reply_text,
+        timestamp: formatTimestamp(response.ai_message.created_at),
+      };
+
+      setMessages((prev) => {
+        const withoutTemp = tempId
+          ? prev.filter((m) => m.id !== tempId)
+          : prev.filter(
+              (m, idx) =>
+                !(
+                  idx === prev.length - 1 &&
+                  m.sender === "user" &&
+                  m.text === trimmed
+                )
+            );
+        return [...withoutTemp, persistedUser, aiMsg];
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearAuthToken();
+        onClose();
+        router.replace("/login");
+        return;
+      }
+      // Preserve customer message on failure and offer retry
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === tempId ? { ...m, timestamp: "Saved • Retry AI" } : m
+        )
+      );
+      setFailedMessage(trimmed);
+      setErrorMessage(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to reach AI assistant. Please retry."
+      );
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    sendMessage(input);
+    void sendMessage(input);
   };
 
-  const handleLogAsComplaint = () => {
-    const lastUserMessage = [...messages]
-      .reverse()
-      .find((m) => m.sender === "user");
-    const summary =
-      lastUserMessage?.text ??
-      initialTopic ??
-      "New support inquiry from AI Assistant";
-    onCreateMockComplaint(summary);
-    setComplaintLogged(true);
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void sendMessage(input);
+    }
+  };
+
+  const handleNewChat = () => {
+    onTicketIdChange(null);
+    setMessages([]);
+    setErrorMessage(null);
+    setFailedMessage(null);
   };
 
   return (
@@ -117,126 +245,178 @@ export function CustomerChatModal({
       role="dialog"
       aria-modal="true"
       aria-label="AI Support Assistant"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-dark-text/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-dark-text/40 p-2 sm:p-4"
     >
-      <div className="w-full max-w-xl bg-surface border border-border rounded-md shadow-lg flex flex-col max-h-[85vh] overflow-hidden">
+      <div className="w-full max-w-xl bg-surface border border-border rounded-md shadow-lg flex flex-col max-h-[90vh] sm:max-h-[85vh] overflow-hidden">
         {/* Modal Header */}
-        <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3 bg-background">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded bg-primary-container text-primary flex items-center justify-center">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-border flex flex-wrap items-center justify-between gap-2 bg-background">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded bg-primary-container text-primary flex items-center justify-center shrink-0">
               <Bot className="h-[18px] w-[18px]" aria-hidden="true" />
             </span>
-            <div>
-              <h3 className="font-title text-title-md text-dark-text">
-                Seva Setu AI Assistant
-              </h3>
-              <p className="font-body text-body-sm text-secondary-text">
-                {activeLang.label} • Frontend UI Preview (Mock Responses)
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="font-title text-title-md text-dark-text truncate">
+                  Seva Setu AI Assistant
+                </h3>
+                {ticketId && (
+                  <span className="px-2 py-0.5 rounded-full bg-primary-container text-primary font-mono text-[11px] shrink-0">
+                    Ticket #{ticketId.slice(-6).toUpperCase()}
+                  </span>
+                )}
+              </div>
+              <p className="font-body text-body-sm text-secondary-text truncate">
+                Powered by Sarvam AI • English, Hindi &amp; Marathi
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close chat"
-            className="p-1.5 rounded text-secondary-text hover:text-dark-text hover:bg-surface-subtle"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
+
+          <div className="flex items-center gap-2">
+            <LanguageSelector
+              value={language}
+              options={CHAT_LANGUAGES}
+              onChange={onLanguageChange}
+            />
+            {ticketId && (
+              <button
+                type="button"
+                onClick={handleNewChat}
+                disabled={isSending}
+                title="Start a new conversation"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-border bg-surface text-dark-text hover:bg-surface-subtle font-label text-label-sm cursor-pointer disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">New</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close chat"
+              className="p-1.5 rounded text-secondary-text hover:text-dark-text hover:bg-surface-subtle cursor-pointer"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
-        {/* Messages */}
-        <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-3 bg-background/50">
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`flex flex-col max-w-[85%] rounded-md px-3.5 py-2.5 text-body-md ${
-                msg.sender === "user"
-                  ? "self-end bg-primary text-on-primary"
-                  : "self-start bg-surface border border-border text-dark-text"
-              }`}
-            >
-              <p>{msg.text}</p>
-              <span
-                className={`mt-1 font-body text-[11px] ${
+        {/* Messages Area */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col gap-3 bg-background/50 min-h-[260px]">
+          {isLoadingHistory ? (
+            <div className="my-auto text-center text-body-sm text-secondary-text">
+              Loading conversation history…
+            </div>
+          ) : messages.length === 0 ? (
+            <div className="my-auto text-center max-w-sm mx-auto flex flex-col gap-2">
+              <p className="font-title text-title-md text-dark-text">
+                Start a conversation
+              </p>
+              <p className="font-body text-body-sm text-secondary-text">
+                Ask about your complaints, orders, or billing in English, Hindi,
+                or Marathi.
+              </p>
+            </div>
+          ) : (
+            messages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex flex-col max-w-[85%] rounded-md px-3.5 py-2.5 text-body-md whitespace-pre-wrap break-words ${
                   msg.sender === "user"
-                    ? "text-on-primary/80"
-                    : "text-secondary-text"
+                    ? "self-end bg-primary text-on-primary"
+                    : "self-start bg-surface border border-border text-dark-text"
                 }`}
               >
-                {msg.timestamp}
-              </span>
-            </div>
-          ))}
+                <p>{msg.text}</p>
+                <span
+                  className={`mt-1 font-body text-[11px] ${
+                    msg.sender === "user"
+                      ? "text-on-primary/80"
+                      : "text-secondary-text"
+                  }`}
+                >
+                  {msg.timestamp}
+                </span>
+              </div>
+            ))
+          )}
 
-          {isThinking && (
-            <div className="self-start bg-surface border border-border text-secondary-text rounded-md px-3.5 py-2 text-body-sm">
-              AI is drafting a response…
+          {isSending && (
+            <div
+              role="status"
+              className="self-start bg-surface border border-border text-secondary-text rounded-md px-3.5 py-2 text-body-sm"
+            >
+              Seva Setu AI is thinking…
             </div>
           )}
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="p-3 rounded bg-error-container text-on-error-container border border-border flex items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle
+                  className="h-4 w-4 text-error shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <p className="font-body text-body-sm break-words">
+                  {errorMessage}
+                </p>
+              </div>
+              {failedMessage && (
+                <button
+                  type="button"
+                  onClick={() => void sendMessage(failedMessage, true)}
+                  disabled={isSending}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface border border-border text-dark-text font-label text-label-sm hover:bg-surface-subtle shrink-0 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+
+          <div ref={bottomRef} />
         </div>
 
-        {/* Quick Prompts + Log Complaint */}
-        <div className="px-5 py-2.5 border-t border-border bg-surface flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {quickPrompts.map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => sendMessage(prompt)}
-                className="px-2.5 py-1 rounded-full border border-border bg-background hover:border-primary text-dark-text font-body text-body-sm transition-colors duration-state-change cursor-pointer"
-              >
-                {prompt}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleLogAsComplaint}
-            disabled={complaintLogged}
-            className="inline-flex items-center gap-1.5 font-label text-label-sm text-accent-text hover:underline disabled:opacity-60 cursor-pointer"
-          >
-            <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
-            {complaintLogged ? "Added to Recent Complaints" : "Log as Complaint"}
-          </button>
+        {/* Quick Prompts */}
+        <div className="px-4 sm:px-5 py-2.5 border-t border-border bg-surface flex flex-wrap items-center gap-1.5">
+          {quickPrompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              disabled={isSending}
+              onClick={() => void sendMessage(prompt)}
+              className="px-2.5 py-1 rounded-full border border-border bg-background hover:border-primary text-dark-text font-body text-body-sm transition-colors duration-state-change cursor-pointer disabled:opacity-50"
+            >
+              {prompt}
+            </button>
+          ))}
         </div>
 
         {/* Input Form */}
         <form
           onSubmit={handleSubmit}
-          className="px-5 py-3.5 border-t border-border bg-surface flex items-center gap-2"
+          className="px-4 sm:px-5 py-3 border-t border-border bg-surface flex items-end gap-2"
         >
-          <button
-            type="button"
-            onClick={() => setVoiceActive((prev) => !prev)}
-            aria-label={voiceActive ? "Stop voice input" : "Start voice input"}
-            className={`inline-flex items-center justify-center w-9 h-9 rounded border transition-colors duration-state-change cursor-pointer ${
-              voiceActive
-                ? "border-accent bg-accent-container text-accent-text"
-                : "border-border bg-surface text-secondary-text hover:text-dark-text"
-            }`}
-          >
-            {voiceActive ? (
-              <Mic className="h-[18px] w-[18px]" aria-hidden="true" />
-            ) : (
-              <MicOff className="h-[18px] w-[18px]" aria-hidden="true" />
-            )}
-          </button>
-
-          <input
-            type="text"
+          <textarea
+            rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={
-              voiceActive
-                ? "Simulated voice mode active — type or click a prompt…"
-                : "Describe your issue..."
-            }
-            className="flex-1 px-3.5 py-2 rounded bg-background border border-border text-dark-text placeholder:text-secondary-text font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none"
+            onKeyDown={handleKeyDown}
+            disabled={isSending}
+            placeholder="Type your message… (Enter to send, Shift+Enter for newline)"
+            aria-label="Chat message input"
+            className="flex-1 resize-none px-3.5 py-2 rounded bg-background border border-border text-dark-text placeholder:text-secondary-text font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none disabled:opacity-60"
           />
 
-          <Button type="submit" variant="primary" size="md" disabled={!input.trim() || isThinking}>
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            disabled={!input.trim() || isSending}
+          >
             <Send className="h-4 w-4" aria-hidden="true" />
             <span className="sr-only sm:not-sr-only">Send</span>
           </Button>

@@ -1,7 +1,6 @@
 import type {
   CustomerComplaint,
   DashboardUser,
-  LanguageCode,
   LanguageOption,
   NotificationItem,
 } from "@/types/dashboard";
@@ -24,6 +23,12 @@ export const CUSTOMER_LANGUAGES: LanguageOption[] = [
     label: "हिन्दी (Hindi)",
     greeting:
       "नमस्ते आरव! मैं आपके ऑर्डर ट्रैक करने, रिफंड जांचने या शिकायत दर्ज करने में मदद कर सकता हूँ।",
+  },
+  {
+    code: "mr",
+    label: "मराठी (Marathi)",
+    greeting:
+      "नमस्कार! मी तुम्हाला ऑर्डर ट्रॅक करण्यात, रिफंड तपासण्यात किंवा तक्रार नोंदवण्यात मदत करू शकतो.",
   },
   {
     code: "ta",
@@ -75,10 +80,3 @@ export const INITIAL_CUSTOMER_COMPLAINTS: CustomerComplaint[] = [
     lastUpdated: "Dec 22, 2026",
   },
 ];
-
-export const MOCK_AI_REPLIES: Record<LanguageCode, string> = {
-  en: "I've reviewed your request (UI demo). For order #ORD-9102, duplicate charge #SS-4821 is currently In Progress with the Billing Team.",
-  hi: "मैंने आपका अनुरोध देख लिया है (UI डेमो)। ऑर्डर #ORD-9102 के लिए टिकट #SS-4821 बिलिंग टीम के पास प्रगति पर है।",
-  ta: "உங்கள் கோரிக்கையைப் பார்த்தேன் (UI டெமோ). ஆர்டர் #ORD-9102-க்கான #SS-4821 டிக்கெட் பில்லிங் குழுவிடம் உள்ளது.",
-  bn: "আমি আপনার অনুরোধটি দেখেছি (UI ডেমো)। অর্ডার #ORD-9102-এর জন্য #SS-4821 বিলিং টিমের কাছে চলমান আছে।",
-};
