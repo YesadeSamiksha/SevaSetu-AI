@@ -195,31 +195,41 @@ function CustomerDashboardContent({
   );
   const markingNotifIdsRef = useRef<Set<string>>(new Set());
 
-  const loadTickets = useCallback(async () => {
-    setIsLoadingTickets(true);
-    setTicketsError(null);
-    try {
-      const response = await fetchCustomerTickets({ limit: 50 });
-      const mapped = response.items.map(mapTicketToComplaint);
-      setComplaints(mapped);
-      setSelectedComplaint((prev) =>
-        prev ? mapped.find((item) => item.id === prev.id) ?? null : null
-      );
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        clearAuthToken();
-        router.replace("/login");
-        return;
+  const loadTickets = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      if (!silent) {
+        setIsLoadingTickets(true);
+        setTicketsError(null);
       }
-      setTicketsError(
-        err instanceof ApiError
-          ? err.message
-          : "Unable to load your support tickets."
-      );
-    } finally {
-      setIsLoadingTickets(false);
-    }
-  }, [router]);
+      try {
+        const response = await fetchCustomerTickets({ limit: 50 });
+        const mapped = response.items.map(mapTicketToComplaint);
+        setComplaints(mapped);
+        setTicketsError(null);
+        setSelectedComplaint((prev) =>
+          prev ? mapped.find((item) => item.id === prev.id) ?? null : null
+        );
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearAuthToken();
+          router.replace("/login");
+          return;
+        }
+        if (!silent) {
+          setTicketsError(
+            err instanceof ApiError
+              ? err.message
+              : "Unable to load your support tickets."
+          );
+        }
+      } finally {
+        if (!silent) {
+          setIsLoadingTickets(false);
+        }
+      }
+    },
+    [router]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -323,7 +333,7 @@ function CustomerDashboardContent({
       }
     }
     if (nextId && !complaints.some((item) => item.id === nextId)) {
-      void loadTickets();
+      void loadTickets({ silent: true });
     }
   };
 
@@ -385,12 +395,16 @@ function CustomerDashboardContent({
 
   const handleComplaintCreated = (ticket: CustomerTicket) => {
     const mapped = mapTicketToComplaint(ticket);
+    setComplaints((prev) => [
+      mapped,
+      ...prev.filter((item) => item.id !== mapped.id),
+    ]);
     setCreatedBanner({
       id: ticket.id,
       ticketCode: mapped.ticketCode ?? ticket.ticket_code,
     });
     setSelectedComplaint(mapped);
-    void loadTickets();
+    void loadTickets({ silent: true });
   };
   const handleNavSelect = (id: string) => {
     setActiveNavId(id);

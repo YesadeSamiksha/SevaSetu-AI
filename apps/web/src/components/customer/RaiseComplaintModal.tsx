@@ -89,6 +89,10 @@ export function RaiseComplaintModal({
         category,
         detected_language: language,
       });
+      setTitle("");
+      setDescription("");
+      setOrderRef("");
+      setCategory("general");
       onCreated(created);
       onClose();
     } catch (err) {

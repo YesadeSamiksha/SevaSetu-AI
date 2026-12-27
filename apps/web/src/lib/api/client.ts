@@ -30,28 +30,51 @@ function extractErrorMessage(payload: unknown, fallback: string): string {
   return fallback;
 }
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 25_000;
+
+export interface ApiRequestOptions extends RequestInit {
+  timeoutMs?: number;
+}
+
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {}
+  options: ApiRequestOptions = {}
 ): Promise<T> {
+  const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal, ...fetchOptions } =
+    options;
   const url = `${getApiBaseUrl()}${path}`;
-  const headers = new Headers(options.headers);
-  if (options.body && !headers.has("Content-Type")) {
+  const headers = new Headers(fetchOptions.headers);
+  if (fetchOptions.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  signal?.addEventListener("abort", onExternalAbort, { once: true });
 
   let response: Response;
   try {
     response = await fetch(url, {
-      ...options,
+      ...fetchOptions,
       cache: "no-store",
       headers,
+      signal: controller.signal,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(
+        "The request timed out while waiting for the server. Please try again.",
+        0
+      );
+    }
     throw new ApiError(
-      "Unable to reach the Seva Setu AI backend server. Ensure FastAPI is running on port 8000.",
+      "Unable to reach the Seva Setu AI backend server. Please check your connection and try again.",
       0
     );
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener("abort", onExternalAbort);
   }
 
   let data: unknown = null;
