@@ -1,6 +1,17 @@
 import type { LucideIcon } from "lucide-react";
 
-export type LanguageCode = "en" | "hi" | "mr" | "ta" | "bn";
+export type LanguageCode =
+  | "en"
+  | "hi"
+  | "mr"
+  | "ta"
+  | "te"
+  | "bn"
+  | "kn"
+  | "ml"
+  | "gu"
+  | "pa"
+  | "od";
 
 export interface LanguageOption {
   code: LanguageCode;
@@ -44,7 +55,7 @@ export interface CustomerComplaint {
 
 export interface ChatMessage {
   id: string;
-  sender: "ai" | "user";
+  sender: "ai" | "user" | "employee";
   text: string;
   timestamp: string;
 }

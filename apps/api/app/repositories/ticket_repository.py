@@ -39,6 +39,10 @@ class TicketRepository:
             "suggested_policy": payload.suggested_policy,
             "suggested_reply": payload.suggested_reply,
             "confidence_score": payload.confidence_score,
+            "required_skills": payload.required_skills,
+            "assignment_status": payload.assignment_status,
+            "assignment_reason": payload.assignment_reason,
+            "assignment_history": payload.assignment_history,
             "created_at": now,
             "updated_at": now,
         }

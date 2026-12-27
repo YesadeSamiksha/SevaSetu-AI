@@ -87,7 +87,13 @@ const SUPPORTED_LANGUAGES = new Set<LanguageCode>([
   "hi",
   "mr",
   "ta",
+  "te",
   "bn",
+  "kn",
+  "ml",
+  "gu",
+  "pa",
+  "od",
 ]);
 
 function normalizeLanguageCode(lang?: string | null): LanguageCode {
@@ -170,7 +176,9 @@ function CustomerDashboardContent({
     null
   );
   const [complaints, setComplaints] = useState<CustomerComplaint[]>([]);
+  const [totalTickets, setTotalTickets] = useState(0);
   const [isLoadingTickets, setIsLoadingTickets] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [ticketsError, setTicketsError] = useState<string | null>(null);
   const [selectedComplaint, setSelectedComplaint] =
     useState<CustomerComplaint | null>(null);
@@ -202,9 +210,10 @@ function CustomerDashboardContent({
         setTicketsError(null);
       }
       try {
-        const response = await fetchCustomerTickets({ limit: 50 });
+        const response = await fetchCustomerTickets({ limit: 20 });
         const mapped = response.items.map(mapTicketToComplaint);
         setComplaints(mapped);
+        setTotalTickets(response.total);
         setTicketsError(null);
         setSelectedComplaint((prev) =>
           prev ? mapped.find((item) => item.id === prev.id) ?? null : null
@@ -231,13 +240,44 @@ function CustomerDashboardContent({
     [router]
   );
 
+  const loadMoreTickets = useCallback(async () => {
+    if (isLoadingMore || complaints.length >= totalTickets) return;
+    setIsLoadingMore(true);
+    try {
+      const response = await fetchCustomerTickets({
+        skip: complaints.length,
+        limit: 20,
+      });
+      const mapped = response.items.map(mapTicketToComplaint);
+      setComplaints((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...mapped.filter((item) => !seen.has(item.id))];
+      });
+      setTotalTickets(response.total);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearAuthToken();
+        router.replace("/login");
+        return;
+      }
+      setTicketsError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to load additional tickets."
+      );
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [complaints.length, isLoadingMore, router, totalTickets]);
+
   useEffect(() => {
     let cancelled = false;
-    fetchCustomerTickets({ limit: 50 })
+    fetchCustomerTickets({ limit: 20 })
       .then((response) => {
         if (cancelled) return;
         const mapped = response.items.map(mapTicketToComplaint);
         setComplaints(mapped);
+        setTotalTickets(response.total);
         setTicketsError(null);
       })
       .catch((err) => {
@@ -378,6 +418,14 @@ function CustomerDashboardContent({
     roleLabel: "Customer Account",
   };
 
+  const inProgressCount = complaints.filter(
+    (c) => c.status === "In Progress" || c.status === "Pending"
+  ).length;
+  const resolvedCount = complaints.filter(
+    (c) => c.status === "Resolved"
+  ).length;
+  const unreadNotifCount = notifications.filter((n) => n.isRead === false).length;
+
   const navItems: SidebarNavItem[] = [
     { id: "home", label: "Home", href: "#top", icon: Home },
     {
@@ -385,12 +433,12 @@ function CustomerDashboardContent({
       label: "My Complaints",
       href: "#complaints",
       icon: ReceiptText,
-      badge: complaints.length,
+      badge: totalTickets || complaints.length,
       badgeTone: "primary",
     },
     { id: "ai-chat", label: "AI Support Chat", href: "#ai-chat", icon: MessageSquare },
     { id: "shortcuts", label: "Orders & Billing", href: "#shortcuts", icon: Package },
-    { id: "help", label: "Help Center", href: "#complaints", icon: HelpCircle },
+    { id: "help", label: "Support Options", href: "#shortcuts", icon: HelpCircle },
   ];
 
   const handleComplaintCreated = (ticket: CustomerTicket) => {
@@ -434,6 +482,7 @@ function CustomerDashboardContent({
           <LanguageSelector
             value={language}
             options={CUSTOMER_LANGUAGES}
+            disabled={isSavingLanguage}
             onChange={(code) => void handleLanguageChange(code)}
           />
         </div>
@@ -470,6 +519,45 @@ function CustomerDashboardContent({
           <p className="font-body text-body-md text-secondary-text mt-1">
             Get instant answers from our multilingual AI assistant or track your
             active support requests.
+          </p>
+        </div>
+      </section>
+
+      {/* Customer Overview KPIs (Real Backend Data) */}
+      <section
+        aria-label="Account summary"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-4"
+      >
+        <div className="bg-surface border border-border rounded-md p-4">
+          <p className="font-label text-label-md text-secondary-text">
+            Total Complaints
+          </p>
+          <p className="font-headline text-headline-md text-dark-text tabular-nums mt-1">
+            {isLoadingTickets ? "—" : totalTickets}
+          </p>
+        </div>
+        <div className="bg-surface border border-border rounded-md p-4">
+          <p className="font-label text-label-md text-secondary-text">
+            Active / Pending
+          </p>
+          <p className="font-headline text-headline-md text-primary tabular-nums mt-1">
+            {isLoadingTickets ? "—" : inProgressCount}
+          </p>
+        </div>
+        <div className="bg-surface border border-border rounded-md p-4">
+          <p className="font-label text-label-md text-secondary-text">
+            Resolved
+          </p>
+          <p className="font-headline text-headline-md text-accent-text tabular-nums mt-1">
+            {isLoadingTickets ? "—" : resolvedCount}
+          </p>
+        </div>
+        <div className="bg-surface border border-border rounded-md p-4">
+          <p className="font-label text-label-md text-secondary-text">
+            Unread Alerts
+          </p>
+          <p className="font-headline text-headline-md text-dark-text tabular-nums mt-1">
+            {notificationsLoading ? "—" : unreadNotifCount}
           </p>
         </div>
       </section>
@@ -587,6 +675,10 @@ function CustomerDashboardContent({
       {/* Recent Complaints */}
       <CustomerComplaintsTable
         complaints={complaints}
+        totalCount={totalTickets}
+        hasMore={complaints.length < totalTickets}
+        isLoadingMore={isLoadingMore}
+        onLoadMore={() => void loadMoreTickets()}
         selectedComplaintId={selectedComplaint?.id ?? null}
         onSelectComplaint={setSelectedComplaint}
         isLoading={isLoadingTickets}
@@ -631,7 +723,10 @@ function CustomerDashboardContent({
           onLanguageChange={(code) => void handleLanguageChange(code)}
           ticketId={activeTicketId}
           onTicketIdChange={handleTicketIdChange}
-          onClose={() => setChatState({ open: false })}
+          onClose={() => {
+            setChatState({ open: false });
+            if (activeNavId === "ai-chat") setActiveNavId("home");
+          }}
         />
       )}
 

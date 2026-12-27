@@ -1,21 +1,10 @@
 from app.core.config import get_settings
 from app.services.ai.client import SarvamClient
 from app.services.ai.exceptions import SarvamBadRequestError
+from app.services.ai.languages import get_bcp47_map
 from app.services.ai.schemas import TranslationResult
 
-_BCP47_MAP: dict[str, str] = {
-    "auto": "auto",
-    "en": "en-IN",
-    "en-in": "en-IN",
-    "hi": "hi-IN",
-    "hi-in": "hi-IN",
-    "mr": "mr-IN",
-    "mr-in": "mr-IN",
-    "ta": "ta-IN",
-    "ta-in": "ta-IN",
-    "bn": "bn-IN",
-    "bn-in": "bn-IN",
-}
+_BCP47_MAP: dict[str, str] = get_bcp47_map()
 
 
 def normalize_bcp47(lang: str, *, allow_auto: bool = False) -> str:

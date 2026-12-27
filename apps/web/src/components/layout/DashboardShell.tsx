@@ -77,6 +77,19 @@ export function DashboardShell({
     };
   }, [notifOpen]);
 
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const handleSidebarEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSidebarOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleSidebarEscape);
+    return () => {
+      document.removeEventListener("keydown", handleSidebarEscape);
+    };
+  }, [sidebarOpen]);
+
   const unreadCount = notifications.some((n) => n.isRead !== undefined)
     ? notifications.filter((n) => !n.isRead).length
     : notifications.length;

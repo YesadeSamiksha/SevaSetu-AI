@@ -11,9 +11,12 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   Bot,
+  Mic,
   Plus,
   RotateCcw,
   Send,
+  Square,
+  Volume2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -22,6 +25,8 @@ import { ApiError } from "@/lib/api/client";
 import {
   fetchTicketMessages,
   sendCustomerAiChat,
+  speakCustomerText,
+  transcribeCustomerVoice,
   type BackendChatMessage,
 } from "@/lib/api/customer-chat";
 import { clearAuthToken } from "@/lib/auth-storage";
@@ -38,9 +43,7 @@ interface CustomerChatModalProps {
   onClose: () => void;
 }
 
-const CHAT_LANGUAGES = CUSTOMER_LANGUAGES.filter((l) =>
-  ["en", "hi", "mr"].includes(l.code)
-);
+const CHAT_LANGUAGES = CUSTOMER_LANGUAGES;
 
 const quickPrompts = [
   "Check my order or complaint status",
@@ -71,7 +74,12 @@ function formatTimestamp(iso?: string | null): string {
 function mapBackendMessage(msg: BackendChatMessage): ChatMessage {
   return {
     id: msg.id,
-    sender: msg.sender_role === "ai" ? "ai" : "user",
+    sender:
+      msg.sender_role === "ai"
+        ? "ai"
+        : msg.sender_role === "employee"
+        ? "employee"
+        : "user",
     text: msg.translated_text || msg.original_text,
     timestamp: formatTimestamp(msg.created_at),
   };
@@ -95,9 +103,14 @@ export function CustomerChatModal({
   const [isSending, setIsSending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const localIdRef = useRef(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
 
   // Close on Escape key
   useEffect(() => {
@@ -254,6 +267,110 @@ export function CustomerChatModal({
     setFailedMessage(null);
   };
 
+  const handleToggleRecording = async () => {
+    if (isTranscribing || isSending) return;
+    if (isRecording) {
+      mediaRecorderRef.current?.stop();
+      setIsRecording(false);
+      return;
+    }
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setErrorMessage(
+        "Voice recording is not supported in this browser. Please type your message."
+      );
+      return;
+    }
+    setErrorMessage(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "audio/mp4";
+      const recorder = new MediaRecorder(stream, { mimeType });
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        if (blob.size === 0) return;
+        setIsTranscribing(true);
+        try {
+          const ext = mimeType.includes("webm") ? "webm" : "m4a";
+          const res = await transcribeCustomerVoice(
+            blob,
+            `voice.${ext}`,
+            language
+          );
+          if (res.transcript.trim()) {
+            setInput((prev) =>
+              prev.trim() ? `${prev.trim()} ${res.transcript.trim()}` : res.transcript.trim()
+            );
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            clearAuthToken();
+            onClose();
+            router.replace("/login");
+            return;
+          }
+          setErrorMessage(
+            err instanceof ApiError
+              ? err.message
+              : "Voice transcription failed. Please try typing."
+          );
+        } finally {
+          setIsTranscribing(false);
+        }
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+    } catch {
+      setErrorMessage(
+        "Microphone access was denied or unavailable. Please allow microphone permission."
+      );
+    }
+  };
+
+  const handleSpeakMessage = async (msgId: string, text: string) => {
+    if (speakingMessageId) return;
+    setSpeakingMessageId(msgId);
+    setErrorMessage(null);
+    try {
+      const audioBlob = await speakCustomerText(text, language);
+      const url = URL.createObjectURL(audioBlob);
+      const audio = new Audio(url);
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        setSpeakingMessageId(null);
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        setSpeakingMessageId(null);
+      };
+      await audio.play();
+    } catch (err) {
+      setSpeakingMessageId(null);
+      if (err instanceof ApiError && err.status === 401) {
+        clearAuthToken();
+        onClose();
+        router.replace("/login");
+        return;
+      }
+      setErrorMessage(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to play voice response."
+      );
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -280,7 +397,7 @@ export function CustomerChatModal({
                 )}
               </div>
               <p className="font-body text-body-sm text-secondary-text truncate">
-                Powered by Sarvam AI • English, Hindi &amp; Marathi
+                Powered by Sarvam AI • 11 Indian Languages
               </p>
             </div>
           </div>
@@ -341,17 +458,38 @@ export function CustomerChatModal({
                 }`}
               >
                 <p>{msg.text}</p>
-                {msg.timestamp && (
-                  <span
-                    className={`mt-1 font-body text-[11px] ${
-                      msg.sender === "user"
-                        ? "text-on-primary/80"
-                        : "text-secondary-text"
-                    }`}
-                  >
-                    {msg.timestamp}
-                  </span>
-                )}
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {msg.sender === "employee" && (
+                      <span className="font-label text-[10px] uppercase tracking-wide text-primary">
+                        Support Specialist
+                      </span>
+                    )}
+                    {msg.timestamp && (
+                      <span
+                        className={`font-body text-[11px] ${
+                          msg.sender === "user"
+                            ? "text-on-primary/80"
+                            : "text-secondary-text"
+                        }`}
+                      >
+                        {msg.timestamp}
+                      </span>
+                    )}
+                  </div>
+                  {(msg.sender === "ai" || msg.sender === "employee") && (
+                    <button
+                      type="button"
+                      disabled={speakingMessageId !== null}
+                      onClick={() => void handleSpeakMessage(msg.id, msg.text)}
+                      aria-label="Listen to reply"
+                      className="inline-flex items-center gap-1 font-label text-[11px] text-secondary-text hover:text-primary cursor-pointer disabled:opacity-50"
+                    >
+                      <Volume2 className="h-3 w-3" aria-hidden="true" />
+                      <span>{speakingMessageId === msg.id ? "Playing…" : "Listen"}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             ))
           )}
@@ -428,10 +566,26 @@ export function CustomerChatModal({
           />
 
           <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            disabled={isSending || isTranscribing}
+            onClick={() => void handleToggleRecording()}
+            aria-label={isRecording ? "Stop recording" : "Record voice message"}
+            title={isRecording ? "Stop recording" : "Speak in your language"}
+          >
+            {isRecording ? (
+              <Square className="h-4 w-4 text-error" aria-hidden="true" />
+            ) : (
+              <Mic className="h-4 w-4 text-primary" aria-hidden="true" />
+            )}
+          </Button>
+
+          <Button
             type="submit"
             variant="primary"
             size="md"
-            disabled={!input.trim() || isSending}
+            disabled={!input.trim() || isSending || isTranscribing}
           >
             <Send className="h-4 w-4" aria-hidden="true" />
             <span className="sr-only sm:not-sr-only">Send</span>

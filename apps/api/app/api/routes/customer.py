@@ -40,10 +40,13 @@ from app.schemas.customer import (
 )
 from app.services.ai.chat import ChatService
 from app.services.ai.exceptions import SarvamServiceError
+from app.services.ai.languages import LanguageCapability, SUPPORTED_LANGUAGES
 from app.services.ai.prompts import CUSTOMER_SUPPORT_SYSTEM_PROMPT
 from app.services.ai.schemas import ChatMessageInput
 from app.services.ai.speech import SpeechService
 from app.services.ai.translation import TranslationService
+from app.services.ai.triage import classify_complaint
+from app.services.assignment import AssignmentEngine
 
 router = APIRouter(prefix="/api/v1/customer", tags=["Customer"])
 
@@ -79,6 +82,10 @@ async def _create_ticket_with_unique_code(
     category: str,
     detected_language: str | None,
     ticket_repo: TicketRepository,
+    priority: TicketPriority = TicketPriority.MEDIUM,
+    required_skills: list[str] | None = None,
+    ai_summary: str | None = None,
+    confidence_score: float | None = None,
 ) -> TicketDocument:
     sla_deadline = utc_now() + timedelta(hours=24)
     language = (detected_language or customer.preferred_language).strip()
@@ -92,9 +99,12 @@ async def _create_ticket_with_unique_code(
             description=description.strip(),
             detected_language=language,
             category=category.strip(),
-            priority=TicketPriority.MEDIUM,
+            priority=priority,
             status=TicketStatus.OPEN,
             sla_deadline=sla_deadline,
+            ai_summary=ai_summary,
+            confidence_score=confidence_score,
+            required_skills=required_skills or [],
         )
         try:
             return await ticket_repo.create(ticket_payload)
@@ -105,6 +115,32 @@ async def _create_ticket_with_unique_code(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail="Could not generate a unique ticket code. Please try again.",
     )
+
+
+async def _auto_assign_if_supported(
+    ticket: TicketDocument,
+    user_repo: UserRepository,
+    ticket_repo: TicketRepository,
+    notification_repo: NotificationRepository,
+) -> TicketDocument:
+    if (
+        hasattr(user_repo, "list_by_role")
+        and hasattr(ticket_repo, "count_all")
+        and hasattr(ticket_repo, "update")
+    ):
+        engine = AssignmentEngine(
+            user_repo=user_repo,
+            ticket_repo=ticket_repo,
+            notification_repo=notification_repo,
+        )
+        return await engine.auto_assign(ticket)
+    return ticket
+
+
+@router.get("/languages", response_model=list[LanguageCapability])
+async def list_supported_languages() -> list[LanguageCapability]:
+    """Return capability-driven Sarvam AI supported languages."""
+    return list(SUPPORTED_LANGUAGES)
 
 
 @router.get("/profile", response_model=UserPublic)
@@ -148,19 +184,31 @@ async def create_customer_ticket(
     payload: CustomerTicketCreateRequest,
     current_user: UserPublic = Depends(require_customer),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    user_repo: UserRepository = Depends(get_user_repository),
     notification_repo: NotificationRepository = Depends(
         get_notification_repository
     ),
+    chat_service: ChatService = Depends(get_chat_service),
 ) -> TicketDocument:
-    """Create a new support ticket owned by the authenticated customer."""
+    """Create, classify, and auto-assign a new customer support ticket."""
+    triage = await classify_complaint(
+        title=payload.title,
+        description=payload.description,
+        chat_service=chat_service,
+        preferred_category=payload.category,
+    )
     ticket = await _create_ticket_with_unique_code(
         customer=current_user,
         title=payload.title,
         description=payload.description,
         order_ref=payload.order_ref,
-        category=payload.category,
+        category=triage.category,
         detected_language=payload.detected_language,
         ticket_repo=ticket_repo,
+        priority=triage.priority,
+        required_skills=triage.required_skills,
+        ai_summary=triage.summary,
+        confidence_score=triage.confidence_score,
     )
     await notification_repo.create(
         NotificationCreate(
@@ -172,7 +220,9 @@ async def create_customer_ticket(
             notification_type="ticket_created",
         )
     )
-    return ticket
+    return await _auto_assign_if_supported(
+        ticket, user_repo, ticket_repo, notification_repo
+    )
 
 
 @router.get("/tickets", response_model=CustomerTicketListResponse)
@@ -304,6 +354,7 @@ async def customer_ai_chat_intake(
     payload: CustomerAiChatRequest,
     current_user: UserPublic = Depends(require_customer),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    user_repo: UserRepository = Depends(get_user_repository),
     message_repo: MessageRepository = Depends(get_message_repository),
     notification_repo: NotificationRepository = Depends(
         get_notification_repository
@@ -316,21 +367,30 @@ async def customer_ai_chat_intake(
         payload.preferred_language or current_user.preferred_language
     ).strip()
 
-    created_new_ticket = payload.ticket_id is None
     if payload.ticket_id is not None:
         ticket = await _get_owned_ticket(
             payload.ticket_id, current_user.id, ticket_repo
         )
     else:
         snippet = payload.message.strip()[:80]
+        title = snippet if len(snippet) >= 3 else "Customer Support Inquiry"
+        triage = await classify_complaint(
+            title=title,
+            description=payload.message.strip(),
+            chat_service=chat_service,
+        )
         ticket = await _create_ticket_with_unique_code(
             customer=current_user,
-            title=snippet if len(snippet) >= 3 else "Customer Support Inquiry",
+            title=title,
             description=payload.message.strip(),
             order_ref=None,
-            category="general",
+            category=triage.category,
             detected_language=language,
             ticket_repo=ticket_repo,
+            priority=triage.priority,
+            required_skills=triage.required_skills,
+            ai_summary=triage.summary,
+            confidence_score=triage.confidence_score,
         )
         await notification_repo.create(
             NotificationCreate(
@@ -341,6 +401,9 @@ async def customer_ai_chat_intake(
                 ),
                 notification_type="ticket_created",
             )
+        )
+        ticket = await _auto_assign_if_supported(
+            ticket, user_repo, ticket_repo, notification_repo
         )
 
     cleaned_message = payload.message.strip()

@@ -10,7 +10,7 @@ import { FormInput } from "@/components/ui/FormInput";
 import { registerUser } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
 
-type UserRole = "customer" | "employee";
+type UserRole = "customer";
 
 interface RegisterErrors {
   fullName?: string;
@@ -25,7 +25,7 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [role, setRole] = useState<UserRole>("customer");
+  const role: UserRole = "customer";
   const [errors, setErrors] = useState<RegisterErrors>({});
   const [apiError, setApiError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -200,66 +200,10 @@ export default function RegisterPage() {
           required
         />
 
-        {/* Role selection (Customer or Employee only - no public admin registration) */}
-        <fieldset className="flex flex-col gap-2 pt-1">
-          <legend className="font-label text-label-md text-dark-text mb-1">
-            Account role
-          </legend>
-          <div className="grid grid-cols-2 gap-3">
-            <label
-              className={`relative flex flex-col gap-1 p-3 rounded border cursor-pointer transition-colors duration-state-change ${
-                role === "customer"
-                  ? "border-primary bg-primary-container/30"
-                  : "border-border bg-surface hover:border-border-strong"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-label text-label-lg text-dark-text">
-                  Customer
-                </span>
-                <input
-                  type="radio"
-                  name="role"
-                  value="customer"
-                  checked={role === "customer"}
-                  onChange={() => setRole("customer")}
-                  className="text-primary focus:ring-primary"
-                />
-              </div>
-              <span className="font-body text-body-sm text-secondary-text">
-                Submit &amp; track requests
-              </span>
-            </label>
-
-            <label
-              className={`relative flex flex-col gap-1 p-3 rounded border cursor-pointer transition-colors duration-state-change ${
-                role === "employee"
-                  ? "border-primary bg-primary-container/30"
-                  : "border-border bg-surface hover:border-border-strong"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-label text-label-lg text-dark-text">
-                  Employee
-                </span>
-                <input
-                  type="radio"
-                  name="role"
-                  value="employee"
-                  checked={role === "employee"}
-                  onChange={() => setRole("employee")}
-                  className="text-primary focus:ring-primary"
-                />
-              </div>
-              <span className="font-body text-body-sm text-secondary-text">
-                Resolve assigned tickets
-              </span>
-            </label>
-          </div>
-          <span className="font-body text-body-sm text-secondary-text">
-            Administrator access is provisioned by your organization.
-          </span>
-        </fieldset>
+        <p className="font-body text-body-xs text-secondary-text">
+          Customer self-registration. Support specialist accounts are provisioned
+          by your organization.
+        </p>
 
         <Button
           type="submit"

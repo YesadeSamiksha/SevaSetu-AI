@@ -1,10 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { Search } from "lucide-react";
 import type { ComplaintStatus, CustomerComplaint } from "@/types/dashboard";
 
 interface CustomerComplaintsTableProps {
   complaints: CustomerComplaint[];
+  totalCount?: number;
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
+  onLoadMore?: () => void;
   selectedComplaintId: string | null;
   onSelectComplaint: (complaint: CustomerComplaint) => void;
   isLoading?: boolean;
@@ -44,6 +49,10 @@ function getStatusBadgeClasses(status: ComplaintStatus): {
 
 export function CustomerComplaintsTable({
   complaints,
+  totalCount,
+  hasMore = false,
+  isLoadingMore = false,
+  onLoadMore,
   selectedComplaintId,
   onSelectComplaint,
   isLoading = false,
@@ -51,20 +60,50 @@ export function CustomerComplaintsTable({
   onRetry,
 }: CustomerComplaintsTableProps) {
   const [statusFilter, setStatusFilter] = useState<"All" | ComplaintStatus>("All");
+  const [searchQuery, setSearchQuery] = useState("");
 
-  const filtered =
-    statusFilter === "All"
-      ? complaints
-      : complaints.filter((item) => item.status === statusFilter);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filtered = complaints.filter((item) => {
+    if (statusFilter !== "All" && item.status !== statusFilter) {
+      return false;
+    }
+    if (!normalizedQuery) return true;
+    return (
+      (item.ticketCode ?? item.id).toLowerCase().includes(normalizedQuery) ||
+      item.summary.toLowerCase().includes(normalizedQuery) ||
+      item.orderId.toLowerCase().includes(normalizedQuery)
+    );
+  });
 
   return (
     <section id="complaints" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-headline text-headline-sm text-dark-text">
-          Recent Complaints
-        </h2>
+        <div className="flex items-center gap-2">
+          <h2 className="font-headline text-headline-sm text-dark-text">
+            Recent Complaints
+          </h2>
+          {typeof totalCount === "number" && (
+            <span className="font-label text-label-sm text-secondary-text tabular-nums">
+              ({complaints.length} of {totalCount})
+            </span>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search
+              className="h-3.5 w-3.5 text-secondary-text absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search ticket or order…"
+              aria-label="Search complaints"
+              className="pl-8 pr-2.5 py-1 rounded border border-border bg-surface text-dark-text placeholder:text-secondary-text font-body text-body-sm focus:border-primary focus:outline-none w-44 sm:w-52"
+            />
+          </div>
           <div
             role="tablist"
             aria-label="Filter complaints by status"
@@ -241,6 +280,19 @@ export function CustomerComplaintsTable({
           </div>
         )}
       </div>
+
+      {hasMore && onLoadMore && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            disabled={isLoadingMore}
+            onClick={onLoadMore}
+            className="px-4 py-1.5 rounded border border-border bg-surface hover:bg-surface-subtle font-label text-label-md text-dark-text cursor-pointer disabled:opacity-50"
+          >
+            {isLoadingMore ? "Loading more…" : "Load more complaints"}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

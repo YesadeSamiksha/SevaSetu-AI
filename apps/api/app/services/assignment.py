@@ -1,0 +1,180 @@
+from dataclasses import dataclass
+
+from app.db.serialization import utc_now
+from app.models.audit_log import AuditLogCreate
+from app.models.notification import NotificationCreate
+from app.models.ticket import TicketDocument, TicketPriority, TicketStatus, TicketUpdate
+from app.models.user import UserPublic, UserRole
+from app.repositories.audit_repository import AuditRepository
+from app.repositories.notification_repository import NotificationRepository
+from app.repositories.ticket_repository import TicketRepository
+from app.repositories.user_repository import UserRepository
+
+_ACTIVE_STATUSES = (
+    TicketStatus.OPEN,
+    TicketStatus.ASSIGNED,
+    TicketStatus.IN_PROGRESS,
+    TicketStatus.PENDING,
+)
+
+
+@dataclass(frozen=True)
+class AssignmentWeights:
+    """Configurable deterministic scoring weights for employee routing."""
+
+    skill_match: float = 50.0
+    language_match: float = 30.0
+    workload_balance: float = 20.0
+    urgent_headroom: float = 10.0
+
+
+def _base_lang(code: str) -> str:
+    return code.strip().lower().split("-")[0]
+
+
+def score_employee(
+    *,
+    employee: UserPublic,
+    active_count: int,
+    ticket: TicketDocument,
+    weights: AssignmentWeights = AssignmentWeights(),
+) -> float | None:
+    """Score an employee deterministically; return None if ineligible."""
+    if not employee.is_active or not employee.is_available:
+        return None
+    if active_count >= employee.max_capacity:
+        return None
+
+    score = 0.0
+    emp_skills = {s.strip().lower() for s in employee.skills if s.strip()}
+    needed_skills = {
+        s.strip().lower() for s in ticket.required_skills if s.strip()
+    } | {ticket.category.strip().lower()}
+    if emp_skills & needed_skills:
+        score += weights.skill_match * len(emp_skills & needed_skills)
+
+    ticket_lang = _base_lang(ticket.detected_language)
+    emp_langs = {_base_lang(lang) for lang in employee.languages} | {
+        _base_lang(employee.preferred_language)
+    }
+    if ticket_lang in emp_langs:
+        score += weights.language_match
+
+    capacity_ratio = max(0.0, 1.0 - (active_count / max(1, employee.max_capacity)))
+    score += weights.workload_balance * capacity_ratio
+
+    if ticket.priority in {TicketPriority.URGENT, TicketPriority.HIGH}:
+        if active_count < (employee.max_capacity * 0.7):
+            score += weights.urgent_headroom
+
+    return round(score, 4)
+
+
+class AssignmentEngine:
+    """Deterministic backend ticket assignment engine."""
+
+    def __init__(
+        self,
+        user_repo: UserRepository,
+        ticket_repo: TicketRepository,
+        notification_repo: NotificationRepository,
+        audit_repo: AuditRepository | None = None,
+        weights: AssignmentWeights = AssignmentWeights(),
+    ) -> None:
+        self._user_repo = user_repo
+        self._ticket_repo = ticket_repo
+        self._notification_repo = notification_repo
+        self._audit_repo = audit_repo
+        self._weights = weights
+
+    async def auto_assign(self, ticket: TicketDocument) -> TicketDocument:
+        """Assign ticket to the highest-scoring eligible employee, or mark unassigned."""
+        if ticket.assigned_employee_id is not None:
+            return ticket
+
+        candidates = await self._user_repo.list_by_role(UserRole.EMPLOYEE, limit=100)
+        scored: list[tuple[float, int, UserPublic]] = []
+
+        for emp in candidates:
+            active_count = 0
+            for st in _ACTIVE_STATUSES:
+                active_count += await self._ticket_repo.count_all(
+                    assigned_employee_id=emp.id,
+                    status=st,
+                )
+            s = score_employee(
+                employee=emp,
+                active_count=active_count,
+                ticket=ticket,
+                weights=self._weights,
+            )
+            if s is not None:
+                scored.append((s, active_count, emp))
+
+        if not scored:
+            reason = "No eligible active employee available within capacity."
+            updated = await self._ticket_repo.update(
+                ticket.id,
+                TicketUpdate(
+                    assignment_status="unassigned",
+                    assignment_reason=reason,
+                ),
+            )
+            return updated or ticket
+
+        scored.sort(key=lambda item: (-item[0], item[1], item[2].id))
+        best_score, best_load, best_emp = scored[0]
+        reason = (
+            f"Auto-assigned to {best_emp.full_name} (score={best_score}, "
+            f"active_load={best_load}/{best_emp.max_capacity}, "
+            f"category={ticket.category}, lang={ticket.detected_language})."
+        )
+        history_entry = {
+            "employee_id": best_emp.id,
+            "employee_name": best_emp.full_name,
+            "reason": reason,
+            "assigned_at": utc_now().isoformat(),
+        }
+        updated = await self._ticket_repo.update(
+            ticket.id,
+            TicketUpdate(
+                assigned_employee_id=best_emp.id,
+                status=TicketStatus.ASSIGNED,
+                assignment_status="assigned",
+                assignment_reason=reason,
+                assignment_history=[*ticket.assignment_history, history_entry],
+            ),
+        )
+        final_ticket = updated or ticket
+
+        await self._notification_repo.create(
+            NotificationCreate(
+                user_id=best_emp.id,
+                message=(
+                    f"New {final_ticket.priority.value} ticket "
+                    f"{final_ticket.ticket_code} auto-assigned: {final_ticket.title}"
+                ),
+                notification_type="ticket_assigned",
+            )
+        )
+        await self._notification_repo.create(
+            NotificationCreate(
+                user_id=final_ticket.customer_id,
+                message=(
+                    f"Your ticket {final_ticket.ticket_code} has been assigned to "
+                    f"{best_emp.full_name}."
+                ),
+                notification_type="ticket_assigned",
+            )
+        )
+        if self._audit_repo is not None:
+            await self._audit_repo.create(
+                AuditLogCreate(
+                    actor_id=best_emp.id,
+                    actor_name="AssignmentEngine",
+                    action_type="ticket_auto_assigned",
+                    ticket_code=final_ticket.ticket_code,
+                    details={"reason": reason, "score": best_score},
+                )
+            )
+        return final_ticket

@@ -30,6 +30,10 @@ class UserCreate(BaseModel):
     role: PublicRegistrationRole = PublicRegistrationRole.CUSTOMER
     preferred_language: str = Field(default="en", min_length=2, max_length=16)
     is_active: bool = True
+    skills: list[str] = Field(default_factory=list)
+    languages: list[str] = Field(default_factory=lambda: ["en"])
+    is_available: bool = True
+    max_capacity: int = Field(default=10, ge=1, le=100)
 
 
 class UserUpdate(BaseModel):
@@ -38,6 +42,10 @@ class UserUpdate(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
     preferred_language: str | None = Field(default=None, min_length=2, max_length=16)
     is_active: bool | None = None
+    skills: list[str] | None = None
+    languages: list[str] | None = None
+    is_available: bool | None = None
+    max_capacity: int | None = Field(default=None, ge=1, le=100)
 
 
 class UserInDB(BaseModel):
@@ -52,6 +60,10 @@ class UserInDB(BaseModel):
     role: UserRole
     preferred_language: str = "en"
     is_active: bool = True
+    skills: list[str] = Field(default_factory=list)
+    languages: list[str] = Field(default_factory=lambda: ["en"])
+    is_available: bool = True
+    max_capacity: int = 10
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
@@ -65,5 +77,9 @@ class UserPublic(BaseModel):
     role: UserRole
     preferred_language: str = "en"
     is_active: bool = True
+    skills: list[str] = Field(default_factory=list)
+    languages: list[str] = Field(default_factory=lambda: ["en"])
+    is_available: bool = True
+    max_capacity: int = 10
     created_at: datetime
     updated_at: datetime

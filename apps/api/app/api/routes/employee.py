@@ -2,7 +2,7 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.api.dependencies.ai import get_chat_service
+from app.api.dependencies.ai import get_chat_service, get_translation_service
 from app.api.dependencies.auth import require_employee
 from app.api.dependencies.repositories import (
     get_audit_repository,
@@ -13,7 +13,8 @@ from app.api.dependencies.repositories import (
 )
 from app.models.audit_log import AuditLogCreate, AuditLogDocument
 from app.models.internal_note import InternalNoteCreate, InternalNoteDocument
-from app.models.notification import NotificationCreate
+from app.models.message import MessageChannel, MessageCreate, MessageDocument, SenderRole
+from app.models.notification import NotificationCreate, NotificationDocument
 from app.models.ticket import (
     TicketDocument,
     TicketPriority,
@@ -30,6 +31,7 @@ from app.schemas.employee import (
     EmployeeAiContextResponse,
     EmployeeDashboardSummaryResponse,
     EmployeeInternalNoteCreateRequest,
+    EmployeeReplyRequest,
     EmployeeTicketListResponse,
     EmployeeTicketStatusUpdateRequest,
 )
@@ -37,6 +39,7 @@ from app.services.ai.chat import ChatService
 from app.services.ai.exceptions import SarvamServiceError
 from app.services.ai.prompts import EMPLOYEE_COPILOT_SYSTEM_PROMPT
 from app.services.ai.schemas import ChatMessageInput, EmployeeCopilotSuggestion
+from app.services.ai.translation import TranslationService
 
 router = APIRouter(prefix="/api/v1/employee", tags=["Employee"])
 
@@ -244,6 +247,122 @@ async def list_internal_notes(
     """List internal employee-only notes for an assigned ticket."""
     ticket = await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
     return await note_repo.list_by_ticket(ticket.id)
+
+
+@router.post(
+    "/tickets/{ticket_id}/messages",
+    response_model=MessageDocument,
+    status_code=status.HTTP_201_CREATED,
+)
+async def send_employee_reply(
+    ticket_id: str,
+    payload: EmployeeReplyRequest,
+    current_user: UserPublic = Depends(require_employee),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    message_repo: MessageRepository = Depends(get_message_repository),
+    notification_repo: NotificationRepository = Depends(
+        get_notification_repository
+    ),
+    audit_repo: AuditRepository = Depends(get_audit_repository),
+    translation_service: TranslationService = Depends(get_translation_service),
+) -> MessageDocument:
+    """Send a customer-visible reply on an assigned ticket."""
+    ticket = await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
+    cleaned_text = payload.message_text.strip()
+    translated_text: str | None = None
+
+    if (
+        payload.translate_to_customer_language
+        and ticket.detected_language.strip().lower() not in {"en", "en-in"}
+    ):
+        try:
+            translation = await translation_service.translate(
+                text=cleaned_text,
+                target_language=ticket.detected_language,
+                source_language="en",
+            )
+            translated_text = translation.translated_text
+        except SarvamServiceError:
+            translated_text = None
+
+    created = await message_repo.create(
+        MessageCreate(
+            ticket_id=ticket.id,
+            sender_role=SenderRole.EMPLOYEE,
+            sender_id=current_user.id,
+            original_text=cleaned_text,
+            translated_text=translated_text,
+            language=ticket.detected_language,
+            channel=MessageChannel.CHAT,
+        )
+    )
+    await notification_repo.create(
+        NotificationCreate(
+            user_id=ticket.customer_id,
+            message=(
+                f"{current_user.full_name} replied to your ticket "
+                f"{ticket.ticket_code}."
+            ),
+            notification_type="ticket_reply",
+        )
+    )
+    await audit_repo.create(
+        AuditLogCreate(
+            actor_id=current_user.id,
+            actor_name=current_user.full_name,
+            action_type="employee_reply_sent",
+            ticket_code=ticket.ticket_code,
+            details={"message_id": created.id},
+        )
+    )
+    return created
+
+
+@router.get("/notifications", response_model=list[NotificationDocument])
+async def list_employee_notifications(
+    unread_only: bool = Query(default=False),
+    current_user: UserPublic = Depends(require_employee),
+    notification_repo: NotificationRepository = Depends(
+        get_notification_repository
+    ),
+) -> list[NotificationDocument]:
+    """List notifications belonging to the authenticated employee."""
+    return await notification_repo.list_by_user(
+        user_id=current_user.id,
+        unread_only=unread_only,
+    )
+
+
+@router.patch(
+    "/notifications/{notification_id}/read",
+    response_model=NotificationDocument,
+)
+async def mark_employee_notification_read(
+    notification_id: str,
+    current_user: UserPublic = Depends(require_employee),
+    notification_repo: NotificationRepository = Depends(
+        get_notification_repository
+    ),
+) -> NotificationDocument:
+    """Mark one of the authenticated employee's notifications as read."""
+    notification = await notification_repo.get_by_id(notification_id)
+    if notification is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notification not found.",
+        )
+    if notification.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to modify this notification.",
+        )
+    updated = await notification_repo.mark_as_read(notification_id)
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notification not found.",
+        )
+    return updated
 
 
 @router.get(
