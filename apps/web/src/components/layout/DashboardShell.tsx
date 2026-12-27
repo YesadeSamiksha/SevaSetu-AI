@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bell, LogOut, Menu, X } from "lucide-react";
@@ -43,6 +43,39 @@ export function DashboardShell({
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const notifContainerRef = useRef<HTMLDivElement>(null);
+  const notifButtonRef = useRef<HTMLButtonElement>(null);
+  const notifPanelId = useId();
+
+  useEffect(() => {
+    if (!notifOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        notifContainerRef.current &&
+        !notifContainerRef.current.contains(target)
+      ) {
+        setNotifOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setNotifOpen(false);
+        notifButtonRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [notifOpen]);
 
   const unreadCount = notifications.some((n) => n.isRead !== undefined)
     ? notifications.filter((n) => !n.isRead).length
@@ -159,7 +192,11 @@ export function DashboardShell({
 
       {/* Main Workspace */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        <header className="sticky top-0 z-20 bg-surface border-b border-border px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <header
+          className={`sticky top-0 bg-surface border-b border-border px-4 sm:px-6 h-16 flex items-center justify-between gap-4 ${
+            notifOpen ? "z-[35]" : "z-20"
+          }`}
+        >
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -177,13 +214,15 @@ export function DashboardShell({
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             {headerRight}
 
-            <div className="relative">
+            <div ref={notifContainerRef} className="relative">
               <button
+                ref={notifButtonRef}
                 type="button"
                 onClick={() => setNotifOpen((prev) => !prev)}
                 aria-label="Notifications"
                 aria-expanded={notifOpen}
-                className="relative inline-flex items-center justify-center w-9 h-9 rounded bg-surface text-secondary-text border border-border hover:text-dark-text hover:bg-surface-subtle"
+                aria-controls={notifPanelId}
+                className="relative inline-flex items-center justify-center w-9 h-9 rounded bg-surface text-secondary-text border border-border hover:text-dark-text hover:bg-surface-subtle cursor-pointer"
               >
                 <Bell className="h-5 w-5" aria-hidden="true" />
                 {unreadCount > 0 && (
@@ -195,7 +234,12 @@ export function DashboardShell({
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-surface border border-border rounded-md shadow-md p-4 flex flex-col gap-3 z-30">
+                <div
+                  id={notifPanelId}
+                  role="region"
+                  aria-label="Notifications"
+                  className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-surface border border-border rounded-md shadow-md p-4 flex flex-col gap-3 z-40"
+                >
                   <div className="flex items-center justify-between border-b border-border pb-2">
                     <span className="font-title text-title-md text-dark-text">
                       Notifications
