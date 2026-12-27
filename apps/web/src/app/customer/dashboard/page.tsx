@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
+  CheckCircle2,
   CreditCard,
   HelpCircle,
   Home,
@@ -13,20 +15,29 @@ import {
   Receipt,
   ReceiptText,
   Truck,
+  X,
 } from "lucide-react";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { getInitials } from "@/lib/api/auth";
+import { ApiError } from "@/lib/api/client";
+import {
+  fetchCustomerTickets,
+  type BackendTicketStatus,
+  type CustomerTicket,
+} from "@/lib/api/customer";
+import { clearAuthToken } from "@/lib/auth-storage";
 import { Button } from "@/components/ui/Button";
 import { LanguageSelector } from "@/components/ui/LanguageSelector";
 import { CustomerComplaintsTable } from "@/components/customer/CustomerComplaintsTable";
 import { CustomerChatModal } from "@/components/customer/CustomerChatModal";
+import { RaiseComplaintModal } from "@/components/customer/RaiseComplaintModal";
 import {
   CUSTOMER_LANGUAGES,
   CUSTOMER_NOTIFICATIONS,
-  INITIAL_CUSTOMER_COMPLAINTS,
 } from "@/lib/mock-customer-data";
 import type {
+  ComplaintStatus,
   CustomerComplaint,
   LanguageCode,
   SidebarNavItem,
@@ -76,17 +87,66 @@ export default function CustomerDashboardPage() {
 }
 
 const ACTIVE_CHAT_TICKET_KEY = "sevasetu_active_chat_ticket_id";
+const ISO_WITHOUT_TZ_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
+
+function mapTicketStatus(status: BackendTicketStatus): ComplaintStatus {
+  switch (status) {
+    case "open":
+    case "assigned":
+    case "in_progress":
+      return "In Progress";
+    case "pending":
+      return "Pending";
+    case "resolved":
+    case "closed":
+      return "Resolved";
+  }
+}
+
+function formatTicketDate(iso?: string | null): string {
+  if (!iso) return "";
+  const trimmed = iso.trim();
+  if (!trimmed) return "";
+  const normalized = ISO_WITHOUT_TZ_RE.test(trimmed)
+    ? `${trimmed}Z`
+    : trimmed;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+function mapTicketToComplaint(ticket: CustomerTicket): CustomerComplaint {
+  const code = ticket.ticket_code.startsWith("#")
+    ? ticket.ticket_code
+    : `#${ticket.ticket_code}`;
+  return {
+    id: ticket.id,
+    ticketCode: code,
+    summary: ticket.title,
+    orderId: ticket.order_ref || "—",
+    status: mapTicketStatus(ticket.status),
+    lastUpdated: formatTicketDate(ticket.updated_at || ticket.created_at),
+  };
+}
 
 function CustomerDashboardContent({
   user,
 }: {
   user: { initials: string; name: string; roleLabel: string };
 }) {
+  const router = useRouter();
   const [activeNavId, setActiveNavId] = useState("home");
   const [language, setLanguage] = useState<LanguageCode>("en");
-  const [complaints] = useState<CustomerComplaint[]>(
-    INITIAL_CUSTOMER_COMPLAINTS
-  );
+  const [complaints, setComplaints] = useState<CustomerComplaint[]>([]);
+  const [isLoadingTickets, setIsLoadingTickets] = useState(true);
+  const [ticketsError, setTicketsError] = useState<string | null>(null);
   const [selectedComplaint, setSelectedComplaint] =
     useState<CustomerComplaint | null>(null);
   const [activeTicketId, setActiveTicketId] = useState<string | null>(() =>
@@ -98,14 +158,81 @@ function CustomerDashboardContent({
     open: boolean;
     topic?: string;
   }>({ open: false });
+  const [complaintModalOpen, setComplaintModalOpen] = useState(false);
+  const [createdBanner, setCreatedBanner] = useState<{
+    id: string;
+    ticketCode: string;
+  } | null>(null);
+
+  const loadTickets = useCallback(async () => {
+    setIsLoadingTickets(true);
+    setTicketsError(null);
+    try {
+      const response = await fetchCustomerTickets({ limit: 50 });
+      const mapped = response.items.map(mapTicketToComplaint);
+      setComplaints(mapped);
+      setSelectedComplaint((prev) =>
+        prev ? mapped.find((item) => item.id === prev.id) ?? null : null
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearAuthToken();
+        router.replace("/login");
+        return;
+      }
+      setTicketsError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to load your support tickets."
+      );
+    } finally {
+      setIsLoadingTickets(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchCustomerTickets({ limit: 50 })
+      .then((response) => {
+        if (cancelled) return;
+        const mapped = response.items.map(mapTicketToComplaint);
+        setComplaints(mapped);
+        setTicketsError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          clearAuthToken();
+          router.replace("/login");
+          return;
+        }
+        setTicketsError(
+          err instanceof ApiError
+            ? err.message
+            : "Unable to load your support tickets."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingTickets(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   const handleTicketIdChange = (nextId: string | null) => {
     setActiveTicketId(nextId);
-    if (typeof window === "undefined") return;
-    if (nextId) {
-      window.sessionStorage.setItem(ACTIVE_CHAT_TICKET_KEY, nextId);
-    } else {
-      window.sessionStorage.removeItem(ACTIVE_CHAT_TICKET_KEY);
+    if (typeof window !== "undefined") {
+      if (nextId) {
+        window.sessionStorage.setItem(ACTIVE_CHAT_TICKET_KEY, nextId);
+      } else {
+        window.sessionStorage.removeItem(ACTIVE_CHAT_TICKET_KEY);
+      }
+    }
+    if (nextId && !complaints.some((item) => item.id === nextId)) {
+      void loadTickets();
     }
   };
 
@@ -124,6 +251,15 @@ function CustomerDashboardContent({
     { id: "help", label: "Help Center", href: "#complaints", icon: HelpCircle },
   ];
 
+  const handleComplaintCreated = (ticket: CustomerTicket) => {
+    const mapped = mapTicketToComplaint(ticket);
+    setCreatedBanner({
+      id: ticket.id,
+      ticketCode: mapped.ticketCode ?? ticket.ticket_code,
+    });
+    setSelectedComplaint(mapped);
+    void loadTickets();
+  };
   const handleNavSelect = (id: string) => {
     setActiveNavId(id);
     if (id === "ai-chat") {
@@ -220,9 +356,13 @@ function CustomerDashboardContent({
             <button
               key={title}
               type="button"
-              onClick={() =>
-                setChatState({ open: true, topic: title })
-              }
+              onClick={() => {
+                if (title === "Report an Issue") {
+                  setComplaintModalOpen(true);
+                } else {
+                  setChatState({ open: true, topic: title });
+                }
+              }}
               className="text-left bg-surface border border-border rounded-md p-4 flex flex-col gap-2 hover:border-primary transition-colors duration-state-change cursor-pointer"
             >
               <div className="flex items-center justify-between w-full">
@@ -243,34 +383,63 @@ function CustomerDashboardContent({
         </div>
       </section>
 
+      {createdBanner && (
+        <div
+          role="status"
+          className="p-3.5 rounded-md bg-success-container text-on-success-container border border-border flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <p className="font-body text-body-sm">
+              Complaint submitted successfully — Ticket{" "}
+              <span className="font-mono font-semibold">
+                {createdBanner.ticketCode}
+              </span>{" "}
+              (ID: <span className="font-mono">{createdBanner.id}</span>)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCreatedBanner(null)}
+            aria-label="Dismiss confirmation"
+            className="p-1 rounded hover:bg-surface/40 cursor-pointer shrink-0"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Recent Complaints */}
       <CustomerComplaintsTable
         complaints={complaints}
         selectedComplaintId={selectedComplaint?.id ?? null}
         onSelectComplaint={setSelectedComplaint}
+        isLoading={isLoadingTickets}
+        errorMessage={ticketsError}
+        onRetry={() => void loadTickets()}
       />
 
       {selectedComplaint && (
         <div className="bg-surface border border-border rounded-md p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p className="font-label text-label-md text-dark-text">
-              Selected Request: {selectedComplaint.id} ({selectedComplaint.orderId})
+              Selected Request: {selectedComplaint.ticketCode ?? selectedComplaint.id} ({selectedComplaint.orderId})
             </p>
             <p className="font-body text-body-sm text-secondary-text mt-0.5">
-              {selectedComplaint.summary} — Status: {selectedComplaint.status} (Mock
-              demo detail)
+              {selectedComplaint.summary} — Status: {selectedComplaint.status}
             </p>
           </div>
           <Button
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() =>
+            onClick={() => {
+              handleTicketIdChange(selectedComplaint.id);
               setChatState({
                 open: true,
-                topic: `Follow up on ${selectedComplaint.id}`,
-              })
-            }
+                topic: `Follow up on ${selectedComplaint.ticketCode ?? selectedComplaint.id}`,
+              });
+            }}
           >
             Ask AI about this request
           </Button>
@@ -290,6 +459,14 @@ function CustomerDashboardContent({
           onClose={() => setChatState({ open: false })}
         />
       )}
+
+      {/* Raise Complaint Modal */}
+      <RaiseComplaintModal
+        open={complaintModalOpen}
+        language={language}
+        onClose={() => setComplaintModalOpen(false)}
+        onCreated={handleComplaintCreated}
+      />
     </DashboardShell>
   );
 }

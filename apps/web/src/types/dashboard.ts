@@ -33,6 +33,7 @@ export type ComplaintStatus = "In Progress" | "Resolved" | "Pending";
 
 export interface CustomerComplaint {
   id: string;
+  ticketCode?: string;
   summary: string;
   orderId: string;
   status: ComplaintStatus;

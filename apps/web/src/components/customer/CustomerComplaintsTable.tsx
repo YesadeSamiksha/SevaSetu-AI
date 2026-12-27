@@ -7,6 +7,9 @@ interface CustomerComplaintsTableProps {
   complaints: CustomerComplaint[];
   selectedComplaintId: string | null;
   onSelectComplaint: (complaint: CustomerComplaint) => void;
+  isLoading?: boolean;
+  errorMessage?: string | null;
+  onRetry?: () => void;
 }
 
 const statusFilters: Array<"All" | ComplaintStatus> = [
@@ -43,6 +46,9 @@ export function CustomerComplaintsTable({
   complaints,
   selectedComplaintId,
   onSelectComplaint,
+  isLoading = false,
+  errorMessage = null,
+  onRetry,
 }: CustomerComplaintsTableProps) {
   const [statusFilter, setStatusFilter] = useState<"All" | ComplaintStatus>("All");
 
@@ -96,7 +102,47 @@ export function CustomerComplaintsTable({
       </div>
 
       <div className="w-full bg-surface border border-border rounded-md overflow-hidden">
-        {filtered.length === 0 ? (
+        {isLoading ? (
+          <div className="p-8 text-center flex flex-col items-center gap-2">
+            <p className="font-title text-title-md text-dark-text">
+              Loading your complaints…
+            </p>
+            <p className="font-body text-body-sm text-secondary-text">
+              Fetching your latest support tickets.
+            </p>
+          </div>
+        ) : errorMessage ? (
+          <div
+            role="alert"
+            className="p-8 text-center flex flex-col items-center gap-3"
+          >
+            <p className="font-title text-title-md text-dark-text">
+              Unable to load complaints
+            </p>
+            <p className="font-body text-body-sm text-secondary-text">
+              {errorMessage}
+            </p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="px-3 py-1.5 rounded border border-border bg-background hover:bg-surface-subtle font-label text-label-sm text-dark-text cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        ) : complaints.length === 0 ? (
+          <div className="p-8 text-center flex flex-col items-center gap-2">
+            <p className="font-title text-title-md text-dark-text">
+              No support complaints yet
+            </p>
+            <p className="font-body text-body-sm text-secondary-text">
+              Start an AI support chat above whenever you need help with an
+              order or billing question.
+            </p>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="p-8 text-center flex flex-col items-center gap-2">
             <p className="font-title text-title-md text-dark-text">
               No complaints match &ldquo;{statusFilter}&rdquo;
@@ -164,7 +210,7 @@ export function CustomerComplaintsTable({
                             : "text-secondary-text"
                         }`}
                       >
-                        {item.id}
+                        {item.ticketCode ?? item.id}
                       </td>
                       <td className="px-4 py-3.5 font-label text-label-lg text-dark-text">
                         {item.summary}
