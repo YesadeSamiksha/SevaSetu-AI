@@ -171,7 +171,7 @@ export function DashboardShell({
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 bg-surface border border-border rounded-md shadow-md p-4 flex flex-col gap-3 z-30">
+                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-surface border border-border rounded-md shadow-md p-4 flex flex-col gap-3 z-30">
                   <div className="flex items-center justify-between border-b border-border pb-2">
                     <span className="font-title text-title-md text-dark-text">
                       Notifications

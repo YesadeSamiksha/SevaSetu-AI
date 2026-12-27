@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Bot, Mic, MicOff, PlusCircle, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import {
@@ -51,6 +51,15 @@ export function CustomerChatModal({
   const [complaintLogged, setComplaintLogged] = useState(false);
 
   const msgCounterRef = useRef(1);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 

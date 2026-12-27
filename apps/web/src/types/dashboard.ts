@@ -76,3 +76,43 @@ export interface EmployeeActivityItem {
   actor: string;
   timestamp: string;
 }
+
+export interface AdminKpi {
+  label: string;
+  value: string;
+  sublabel: string;
+  valueTone?: "default" | "accent";
+  sublabelTone?: "default" | "accent" | "warning";
+}
+
+export interface ComplaintTrendPoint {
+  day: string;
+  totalCount: number;
+  aiResolvedCount: number;
+  totalHeight: number;
+  aiHeight: number;
+  xTotal: number;
+  xAi: number;
+  xLabel: number;
+}
+
+export interface TicketCategoryShare {
+  label: string;
+  percentage: number;
+  barClass: string;
+}
+
+export interface EmployeeWorkloadRow {
+  specialist: string;
+  queue: string;
+  activeTickets: number;
+  avgHandle: string;
+  slaRate: string;
+  slaHealthy: boolean;
+}
+
+export interface AdminActivityItem {
+  id: string;
+  message: string;
+  meta: string;
+}
