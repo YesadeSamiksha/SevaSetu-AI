@@ -2,8 +2,12 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.api.dependencies.ai import get_chat_service, get_translation_service
-from app.api.dependencies.auth import require_employee
+from app.api.dependencies.ai import (
+    get_chat_service,
+    get_sarvam_control_service,
+    get_translation_service,
+)
+from app.api.dependencies.auth import get_user_repository, require_employee, to_public_user
 from app.api.dependencies.repositories import (
     get_audit_repository,
     get_internal_note_repository,
@@ -21,21 +25,24 @@ from app.models.ticket import (
     TicketStatus,
     TicketUpdate,
 )
-from app.models.user import UserPublic
+from app.models.user import UserPublic, UserUpdate
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.internal_note_repository import InternalNoteRepository
 from app.repositories.message_repository import MessageRepository
 from app.repositories.notification_repository import NotificationRepository
 from app.repositories.ticket_repository import TicketRepository
+from app.repositories.user_repository import UserRepository
 from app.schemas.employee import (
     EmployeeAiContextResponse,
     EmployeeDashboardSummaryResponse,
     EmployeeInternalNoteCreateRequest,
+    EmployeeProfileUpdate,
     EmployeeReplyRequest,
     EmployeeTicketListResponse,
     EmployeeTicketStatusUpdateRequest,
 )
 from app.services.ai.chat import ChatService
+from app.services.ai.control import SarvamControlService
 from app.services.ai.exceptions import SarvamServiceError
 from app.services.ai.prompts import EMPLOYEE_COPILOT_SYSTEM_PROMPT
 from app.services.ai.schemas import ChatMessageInput, EmployeeCopilotSuggestion
@@ -91,6 +98,48 @@ async def get_employee_profile(
 ) -> UserPublic:
     """Return the authenticated employee's profile."""
     return current_user
+
+
+@router.patch("/profile", response_model=UserPublic)
+async def update_employee_profile(
+    payload: EmployeeProfileUpdate,
+    current_user: UserPublic = Depends(require_employee),
+    user_repo: UserRepository = Depends(get_user_repository),
+) -> UserPublic:
+    """Update the authenticated employee's skills, languages, availability, and capacity."""
+    updates = UserUpdate(
+        full_name=payload.full_name.strip() if payload.full_name else None,
+        preferred_language=(
+            payload.preferred_language.strip()
+            if payload.preferred_language
+            else None
+        ),
+        department=payload.department.strip() if payload.department else None,
+        skills=[s.strip().lower() for s in payload.skills if s.strip()]
+        if payload.skills is not None
+        else None,
+        qualifications=[
+            q.strip().lower() for q in payload.qualifications if q.strip()
+        ]
+        if payload.qualifications is not None
+        else None,
+        experience_years=payload.experience_years,
+        languages=[
+            lang.strip().lower() for lang in payload.languages if lang.strip()
+        ]
+        if payload.languages is not None
+        else None,
+        language_proficiency=payload.language_proficiency,
+        is_available=payload.is_available,
+        max_capacity=payload.max_capacity,
+    )
+    updated = await user_repo.update(current_user.id, updates)
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee profile not found.",
+        )
+    return to_public_user(updated)
 
 
 @router.get("/tickets", response_model=EmployeeTicketListResponse)
@@ -439,6 +488,7 @@ async def get_ticket_ai_context(
     message_repo: MessageRepository = Depends(get_message_repository),
     note_repo: InternalNoteRepository = Depends(get_internal_note_repository),
     chat_service: ChatService = Depends(get_chat_service),
+    control: SarvamControlService = Depends(get_sarvam_control_service),
 ) -> EmployeeAiContextResponse:
     """Return structured ticket + conversation + internal notes context and optional AI suggestions."""
     ticket = await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
@@ -447,6 +497,11 @@ async def get_ticket_ai_context(
 
     suggestion: EmployeeCopilotSuggestion | None = None
     if include_suggestions:
+        try:
+            control.ensure_operation_enabled("chat")
+            await control.check_rate_limit(user_id=current_user.id, operation="chat")
+        except SarvamServiceError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         context_blob = (
             f"Ticket {ticket.ticket_code} | Category: {ticket.category} | "
             f"Priority: {ticket.priority.value} | Status: {ticket.status.value}\n"

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import secrets
 from datetime import timedelta
@@ -7,6 +8,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.api.dependencies.ai import (
     get_chat_service,
+    get_sarvam_control_service,
     get_speech_service,
     get_translation_service,
 )
@@ -36,10 +38,13 @@ from app.schemas.customer import (
     CustomerProfileUpdate,
     CustomerTicketCreateRequest,
     CustomerTicketListResponse,
+    CustomerUiTranslateRequest,
+    CustomerUiTranslateResponse,
     VoiceSpeakRequest,
     VoiceTranscribeResponse,
 )
 from app.services.ai.chat import ChatService
+from app.services.ai.control import SarvamControlService
 from app.services.ai.exceptions import SarvamServiceError
 from app.services.ai.languages import LanguageCapability, SUPPORTED_LANGUAGES
 from app.services.ai.prompts import CUSTOMER_SUPPORT_SYSTEM_PROMPT
@@ -98,6 +103,8 @@ async def _create_ticket_with_unique_code(
     ai_summary: str | None = None,
     confidence_score: float | None = None,
     classification_source: str = "manual",
+    department: str = "general",
+    required_qualifications: list[str] | None = None,
 ) -> TicketDocument:
     sla_deadline = utc_now() + timedelta(hours=24)
     language = (detected_language or customer.preferred_language).strip()
@@ -117,7 +124,9 @@ async def _create_ticket_with_unique_code(
             ai_summary=ai_summary,
             confidence_score=confidence_score,
             classification_source=classification_source,
+            department=department,
             required_skills=required_skills or [],
+            required_qualifications=required_qualifications or [],
         )
         try:
             return await ticket_repo.create(ticket_payload)
@@ -150,10 +159,81 @@ async def _auto_assign_if_supported(
     return ticket
 
 
+_UI_TRANSLATION_CACHE: dict[tuple[str, str], str] = {}
+
+
 @router.get("/languages", response_model=list[LanguageCapability])
 async def list_supported_languages() -> list[LanguageCapability]:
     """Return capability-driven Sarvam AI supported languages."""
     return list(SUPPORTED_LANGUAGES)
+
+
+@router.post("/translate-ui", response_model=CustomerUiTranslateResponse)
+async def translate_customer_ui(
+    payload: CustomerUiTranslateRequest,
+    current_user: UserPublic = Depends(require_customer),
+    translation_service: TranslationService = Depends(get_translation_service),
+    control: SarvamControlService = Depends(get_sarvam_control_service),
+) -> CustomerUiTranslateResponse:
+    """Translate customer dashboard UI strings via Sarvam mayura:v1 with persistent caching."""
+    target = payload.target_language.strip().lower()
+    if target in {"en", "en-in"}:
+        return CustomerUiTranslateResponse(
+            target_language=payload.target_language,
+            translations=dict(payload.strings),
+            translated=True,
+            partial_failure=False,
+        )
+
+    try:
+        control.ensure_operation_enabled("translate")
+    except SarvamServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    results: dict[str, str] = {}
+    to_translate: list[tuple[str, str]] = []
+    for key, text in payload.strings.items():
+        cleaned = text.strip()
+        if not cleaned:
+            results[key] = text
+            continue
+        cached = _UI_TRANSLATION_CACHE.get((target, cleaned))
+        if cached is not None:
+            results[key] = cached
+        else:
+            to_translate.append((key, cleaned))
+
+    partial_failure = False
+    if to_translate:
+        try:
+            await control.check_rate_limit(
+                user_id=current_user.id,
+                operation="translate",
+                units=1,
+            )
+            batch_input = {k: txt for k, txt in to_translate}
+            batch_translated, partial_failure = await translation_service.translate_batch(
+                batch_input,
+                target_language=target,
+                source_language="en",
+            )
+            for k, src_text in to_translate:
+                val = batch_translated.get(k, src_text)
+                results[k] = val
+                if val != src_text:
+                    _UI_TRANSLATION_CACHE[(target, src_text)] = val
+        except SarvamServiceError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    any_translated = any(
+        results.get(k) != v for k, v in payload.strings.items()
+    )
+    return CustomerUiTranslateResponse(
+        target_language=payload.target_language,
+        translations=results,
+        translated=any_translated or not partial_failure,
+        partial_failure=partial_failure,
+    )
 
 
 @router.get("/profile", response_model=UserPublic)
@@ -176,6 +256,11 @@ async def update_customer_profile(
         preferred_language=(
             payload.preferred_language.strip()
             if payload.preferred_language
+            else None
+        ),
+        spoken_language=(
+            payload.spoken_language.strip()
+            if payload.spoken_language
             else None
         ),
     )
@@ -202,13 +287,30 @@ async def create_customer_ticket(
         get_notification_repository
     ),
     chat_service: ChatService = Depends(get_chat_service),
+    control: SarvamControlService = Depends(get_sarvam_control_service),
 ) -> TicketDocument:
-    """Create, classify, and auto-assign a new customer support ticket."""
+    """Create, classify, and auto-assign a new customer support ticket with idempotency."""
+    idem_key = (
+        f"{payload.title.strip().lower()}|{payload.description.strip().lower()}|"
+        f"{payload.category}|{payload.order_ref or ''}"
+    )
+    existing_id = await control.check_and_record_idempotency(
+        user_id=current_user.id,
+        scope="ticket_create",
+        key_material=idem_key,
+    )
+    if existing_id and existing_id != "cached":
+        existing_ticket = await ticket_repo.get_by_id(existing_id)
+        if existing_ticket is not None:
+            return existing_ticket
+
     triage = await classify_complaint(
         title=payload.title,
         description=payload.description,
         chat_service=chat_service,
         preferred_category=payload.category,
+        control=control,
+        user_id=current_user.id,
     )
     ticket = await _create_ticket_with_unique_code(
         customer=current_user,
@@ -223,6 +325,8 @@ async def create_customer_ticket(
         ai_summary=triage.summary,
         confidence_score=triage.confidence_score,
         classification_source=triage.classification_source,
+        department=triage.department,
+        required_qualifications=triage.required_qualifications,
     )
     await _create_notification_safely(
         notification_repo,
@@ -235,9 +339,16 @@ async def create_customer_ticket(
             notification_type="ticket_created",
         ),
     )
-    return await _auto_assign_if_supported(
+    ticket = await _auto_assign_if_supported(
         ticket, user_repo, ticket_repo, notification_repo
     )
+    await control.save_idempotency(
+        user_id=current_user.id,
+        scope="ticket_create",
+        key_material=idem_key,
+        resource_id=ticket.id,
+    )
+    return ticket
 
 
 @router.get("/tickets", response_model=CustomerTicketListResponse)
@@ -376,10 +487,19 @@ async def customer_ai_chat_intake(
     ),
     chat_service: ChatService = Depends(get_chat_service),
     translation_service: TranslationService = Depends(get_translation_service),
+    control: SarvamControlService = Depends(get_sarvam_control_service),
 ) -> CustomerAiChatResponse:
-    """Persist customer message, generate Sarvam 105B reply, translate if needed, and persist AI reply."""
+    """Persist customer message, generate Sarvam 105B reply, translate only if needed, and persist AI reply."""
+    try:
+        control.ensure_operation_enabled("chat")
+        await control.check_rate_limit(user_id=current_user.id, operation="chat")
+    except SarvamServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     language = (
         payload.preferred_language or current_user.preferred_language
+    ).strip()
+    spoken_language = (
+        payload.spoken_language or current_user.spoken_language
     ).strip()
 
     if payload.ticket_id is not None:
@@ -393,6 +513,8 @@ async def customer_ai_chat_intake(
             title=title,
             description=payload.message.strip(),
             chat_service=chat_service,
+            control=control,
+            user_id=current_user.id,
         )
         ticket = await _create_ticket_with_unique_code(
             customer=current_user,
@@ -407,6 +529,8 @@ async def customer_ai_chat_intake(
             ai_summary=triage.summary,
             confidence_score=triage.confidence_score,
             classification_source=triage.classification_source,
+            department=triage.department,
+            required_qualifications=triage.required_qualifications,
         )
         await _create_notification_safely(
             notification_repo,
@@ -468,7 +592,8 @@ async def customer_ai_chat_intake(
         f"- Status: {ticket.status.value}\n"
         f"- Category: {ticket.category}\n"
         f"- Order Reference: {ticket.order_ref or 'Not provided'}\n"
-        f"- Preferred Language: {language}"
+        f"- Customer Input/Spoken Language: {spoken_language}\n"
+        f"- Required Response Language: {language}"
     )
 
     try:
@@ -479,7 +604,7 @@ async def customer_ai_chat_intake(
         reply_text = chat_result.content
         translated_text: str | None = None
 
-        if language.lower() not in {"en", "en-in"}:
+        if language.lower() not in {"en", "en-in"} and chat_result.content.isascii():
             translation = await translation_service.translate(
                 text=chat_result.content,
                 target_language=language,
@@ -521,12 +646,15 @@ async def customer_ai_chat_intake(
 async def transcribe_customer_voice(
     file: UploadFile = File(...),
     language_code: str | None = Form(default=None),
-    _: UserPublic = Depends(require_customer),
+    current_user: UserPublic = Depends(require_customer),
     speech_service: SpeechService = Depends(get_speech_service),
+    control: SarvamControlService = Depends(get_sarvam_control_service),
 ) -> VoiceTranscribeResponse:
     """Transcribe uploaded customer audio via Sarvam Saaras v4."""
     audio_bytes = await file.read()
     try:
+        control.ensure_operation_enabled("stt")
+        await control.check_rate_limit(user_id=current_user.id, operation="stt")
         result = await speech_service.transcribe(
             audio_bytes=audio_bytes,
             filename=file.filename or "audio.wav",
@@ -549,15 +677,19 @@ async def transcribe_customer_voice(
 @router.post("/voice/speak")
 async def synthesize_customer_voice(
     payload: VoiceSpeakRequest,
-    _: UserPublic = Depends(require_customer),
+    current_user: UserPublic = Depends(require_customer),
     speech_service: SpeechService = Depends(get_speech_service),
+    control: SarvamControlService = Depends(get_sarvam_control_service),
 ) -> Response:
-    """Synthesize customer response audio via Sarvam Bulbul v4 Flash."""
+    """Synthesize customer response audio via Sarvam Bulbul v4 Flash with per-user cache."""
     try:
+        control.ensure_operation_enabled("tts")
+        await control.check_rate_limit(user_id=current_user.id, operation="tts")
         result = await speech_service.speak(
             text=payload.text,
             language_code=payload.language_code,
             speaker=payload.speaker,
+            user_id=current_user.id,
         )
     except SarvamServiceError as exc:
         raise HTTPException(

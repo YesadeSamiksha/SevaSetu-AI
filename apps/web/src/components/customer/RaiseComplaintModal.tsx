@@ -14,30 +14,32 @@ import {
   type CustomerTicket,
 } from "@/lib/api/customer";
 import { clearAuthToken } from "@/lib/auth-storage";
+import { CUSTOMER_UI_EN, type CustomerUiDictionary } from "@/lib/i18n/customer-ui";
 import type { LanguageCode } from "@/types/dashboard";
 
 interface RaiseComplaintModalProps {
   open: boolean;
   language: LanguageCode;
+  t?: CustomerUiDictionary;
   onClose: () => void;
   onCreated: (ticket: CustomerTicket) => void;
 }
 
-const COMPLAINT_CATEGORIES = [
-  { value: "general", label: "General Support" },
-  { value: "delivery", label: "Delivery & Shipping" },
-  { value: "billing", label: "Billing & Invoice" },
-  { value: "refund", label: "Refund & Return" },
-  { value: "technical", label: "Technical Issue" },
-  { value: "account", label: "Account & Profile" },
-] as const;
-
 export function RaiseComplaintModal({
   open,
   language,
+  t = CUSTOMER_UI_EN,
   onClose,
   onCreated,
 }: RaiseComplaintModalProps) {
+  const categories = [
+    { value: "general", label: t.catGeneral },
+    { value: "delivery", label: t.catDelivery },
+    { value: "billing", label: t.catBilling },
+    { value: "refund", label: t.catRefund },
+    { value: "technical", label: t.catTechnical },
+    { value: "account", label: t.catAccount },
+  ];
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -66,15 +68,15 @@ export function RaiseComplaintModal({
     const trimmedOrderRef = orderRef.trim();
 
     if (trimmedTitle.length < 3 || trimmedTitle.length > 200) {
-      setErrorMessage("Complaint title must be between 3 and 200 characters.");
+      setErrorMessage(t.errTitleLen);
       return;
     }
     if (trimmedDescription.length < 5 || trimmedDescription.length > 5000) {
-      setErrorMessage("Description must be between 5 and 5000 characters.");
+      setErrorMessage(t.errDescLen);
       return;
     }
     if (trimmedOrderRef.length > 64) {
-      setErrorMessage("Order reference must be 64 characters or fewer.");
+      setErrorMessage(t.errOrderLen);
       return;
     }
 
@@ -128,10 +130,10 @@ export function RaiseComplaintModal({
             </span>
             <div className="min-w-0">
               <h3 className="font-title text-title-md text-dark-text truncate">
-                Report an Issue
+                {t.reportIssueTitle}
               </h3>
               <p className="font-body text-body-sm text-secondary-text truncate">
-                Submit a support ticket directly to our team
+                {t.reportIssueSubtitle}
               </p>
             </div>
           </div>
@@ -170,7 +172,7 @@ export function RaiseComplaintModal({
               htmlFor="complaint-title"
               className="font-label text-label-md text-dark-text"
             >
-              Complaint Title <span className="text-error">*</span>
+              {t.complaintTitleLabel} <span className="text-error">*</span>
             </label>
             <input
               id="complaint-title"
@@ -192,7 +194,7 @@ export function RaiseComplaintModal({
                 htmlFor="complaint-category"
                 className="font-label text-label-md text-dark-text"
               >
-                Category
+                {t.categoryLabel}
               </label>
               <select
                 id="complaint-category"
@@ -201,7 +203,7 @@ export function RaiseComplaintModal({
                 onChange={(e) => setCategory(e.target.value)}
                 className="px-3.5 py-2 rounded bg-background border border-border text-dark-text font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none disabled:opacity-60"
               >
-                {COMPLAINT_CATEGORIES.map((cat) => (
+                {categories.map((cat) => (
                   <option key={cat.value} value={cat.value}>
                     {cat.label}
                   </option>
@@ -214,7 +216,7 @@ export function RaiseComplaintModal({
                 htmlFor="complaint-order-ref"
                 className="font-label text-label-md text-dark-text"
               >
-                Order Reference (optional)
+                {t.orderRefLabel}
               </label>
               <input
                 id="complaint-order-ref"
@@ -234,7 +236,7 @@ export function RaiseComplaintModal({
               htmlFor="complaint-description"
               className="font-label text-label-md text-dark-text"
             >
-              Description <span className="text-error">*</span>
+              {t.descriptionLabel} <span className="text-error">*</span>
             </label>
             <textarea
               id="complaint-description"
@@ -258,7 +260,7 @@ export function RaiseComplaintModal({
               disabled={isSubmitting}
               onClick={onClose}
             >
-              Cancel
+              {t.cancel}
             </Button>
             <Button
               type="submit"
@@ -266,7 +268,7 @@ export function RaiseComplaintModal({
               size="md"
               disabled={isSubmitting}
             >
-              {isSubmitting ? "Submitting…" : "Submit Complaint"}
+              {isSubmitting ? t.submitting : t.submitComplaint}
             </Button>
           </div>
         </form>

@@ -27,14 +27,62 @@ _ACTIVE_STATUSES = (
 class AssignmentWeights:
     """Configurable deterministic scoring weights for employee routing."""
 
+    department_match: float = 40.0
     skill_match: float = 50.0
-    language_match: float = 30.0
+    qualification_match: float = 25.0
+    language_match: float = 35.0
     workload_balance: float = 20.0
     urgent_headroom: float = 10.0
 
 
+_PROFICIENCY_BONUS: dict[str, float] = {
+    "native": 15.0,
+    "fluent": 10.0,
+    "intermediate": 5.0,
+}
+
+
 def _base_lang(code: str) -> str:
     return code.strip().lower().split("-")[0]
+
+
+def is_employee_eligible(
+    *,
+    employee: UserPublic,
+    active_count: int,
+    ticket: TicketDocument,
+) -> tuple[bool, str | None]:
+    """Check mandatory eligibility rules before ranking."""
+    if not employee.is_active:
+        return False, "inactive"
+    if not employee.is_available:
+        return False, "unavailable"
+    if active_count >= employee.max_capacity:
+        return False, "at_capacity"
+
+    emp_quals = {q.strip().lower() for q in employee.qualifications if q.strip()}
+    needed_quals = {
+        q.strip().lower() for q in ticket.required_qualifications if q.strip()
+    }
+    if needed_quals and not needed_quals.issubset(emp_quals):
+        return False, "missing_mandatory_qualification"
+
+    emp_skills = {s.strip().lower() for s in employee.skills if s.strip()}
+    needed_skills = {
+        s.strip().lower() for s in ticket.required_skills if s.strip()
+    }
+    if needed_skills and not (emp_skills & needed_skills):
+        return False, "missing_required_skill"
+
+    return True, None
+
+
+def _has_language_match(employee: UserPublic, ticket: TicketDocument) -> bool:
+    ticket_lang = _base_lang(ticket.detected_language)
+    emp_langs = {_base_lang(lang) for lang in employee.languages} | {
+        _base_lang(employee.preferred_language)
+    }
+    return ticket_lang in emp_langs
 
 
 def score_employee(
@@ -44,13 +92,19 @@ def score_employee(
     ticket: TicketDocument,
     weights: AssignmentWeights = AssignmentWeights(),
 ) -> float | None:
-    """Score an employee deterministically; return None if ineligible."""
-    if not employee.is_active or not employee.is_available:
-        return None
-    if active_count >= employee.max_capacity:
+    """Score an eligible employee deterministically; return None if ineligible."""
+    eligible, _ = is_employee_eligible(
+        employee=employee, active_count=active_count, ticket=ticket
+    )
+    if not eligible:
         return None
 
     score = 0.0
+    emp_dept = employee.department.strip().lower()
+    ticket_dept = ticket.department.strip().lower()
+    if ticket_dept and emp_dept == ticket_dept:
+        score += weights.department_match
+
     emp_skills = {s.strip().lower() for s in employee.skills if s.strip()}
     needed_skills = {
         s.strip().lower() for s in ticket.required_skills if s.strip()
@@ -58,12 +112,21 @@ def score_employee(
     if emp_skills & needed_skills:
         score += weights.skill_match * len(emp_skills & needed_skills)
 
+    emp_quals = {q.strip().lower() for q in employee.qualifications if q.strip()}
+    needed_quals = {
+        q.strip().lower() for q in ticket.required_qualifications if q.strip()
+    }
+    if emp_quals & needed_quals:
+        score += weights.qualification_match * len(emp_quals & needed_quals)
+
     ticket_lang = _base_lang(ticket.detected_language)
     emp_langs = {_base_lang(lang) for lang in employee.languages} | {
         _base_lang(employee.preferred_language)
     }
     if ticket_lang in emp_langs:
         score += weights.language_match
+        prof = str(employee.language_proficiency.get(ticket_lang, "")).strip().lower()
+        score += _PROFICIENCY_BONUS.get(prof, 0.0)
 
     capacity_ratio = max(0.0, 1.0 - (active_count / max(1, employee.max_capacity)))
     score += weights.workload_balance * capacity_ratio
@@ -110,7 +173,8 @@ class AssignmentEngine:
                 return current
 
             candidates = await self._user_repo.list_by_role(UserRole.EMPLOYEE, limit=100)
-            scored: list[tuple[float, int, UserPublic]] = []
+            lang_matched: list[tuple[float, int, UserPublic]] = []
+            fallback_eligible: list[tuple[float, int, UserPublic]] = []
 
             for emp in candidates:
                 active_count = 0
@@ -126,10 +190,16 @@ class AssignmentEngine:
                     weights=self._weights,
                 )
                 if s is not None:
-                    scored.append((s, active_count, emp))
+                    if _has_language_match(emp, current):
+                        lang_matched.append((s, active_count, emp))
+                    else:
+                        fallback_eligible.append((s, active_count, emp))
+
+            scored = lang_matched if lang_matched else fallback_eligible
+            used_language_fallback = not lang_matched and bool(fallback_eligible)
 
             if not scored:
-                reason = "No eligible active employee available within capacity."
+                reason = "No eligible active employee available meeting skills, qualifications, and capacity."
                 updated = await self._ticket_repo.update(
                     current.id,
                     TicketUpdate(
@@ -141,10 +211,11 @@ class AssignmentEngine:
 
             scored.sort(key=lambda item: (-item[0], item[1], item[2].id))
             best_score, best_load, best_emp = scored[0]
+            lang_note = "language_fallback" if used_language_fallback else f"lang={current.detected_language}"
             reason = (
                 f"Auto-assigned to {best_emp.full_name} (score={best_score}, "
                 f"active_load={best_load}/{best_emp.max_capacity}, "
-                f"category={current.category}, lang={current.detected_language})."
+                f"category={current.category}, {lang_note})."
             )
             history_entry = {
                 "employee_id": best_emp.id,

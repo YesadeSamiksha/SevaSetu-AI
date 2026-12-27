@@ -34,7 +34,7 @@ from app.services.ai.chat import ChatService
 from app.services.ai.client import SarvamClient
 from app.services.ai.translation import TranslationService
 from app.services.ai.triage import classify_complaint
-from app.services.assignment import AssignmentEngine, score_employee
+from app.services.assignment import AssignmentEngine, is_employee_eligible, score_employee
 
 
 class _RepoUsers:
@@ -554,6 +554,354 @@ def test_cross_dashboard_customer_to_employee_to_customer_flow(
 
         cust_notifs = client.get("/api/v1/customer/notifications", headers=t_cust).json()
         assert len(cust_notifs) >= 3  # ticket_created, ticket_assigned, ticket_reply, ticket_updated
+
+    app.dependency_overrides.clear()
+    get_settings.cache_clear()
+
+
+def test_customer_ui_translation_and_dual_language_chat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-for-unit-tests-32chars")
+    get_settings.cache_clear()
+
+    cust = _make_user(
+        name="Aarav",
+        email="aarav2@example.com",
+        role=UserRole.CUSTOMER,
+        languages=["en"],
+    )
+    users = _RepoUsers([cust])
+    tickets = _RepoTickets()
+    messages = _RepoMessages()
+    notifs = _RepoNotifications()
+
+    sarvam_client = SarvamClient(
+        api_key="sk_test",
+        transport=httpx2.MockTransport(
+            lambda req: httpx2.Response(
+                200,
+                json=(
+                    {"translated_text": "मराठी मजकूर"}
+                    if "/translate" in str(req.url)
+                    else {
+                        "choices": [
+                            {
+                                "message": {
+                                    "content": "Your request is received."
+                                }
+                            }
+                        ]
+                    }
+                ),
+            )
+        ),
+    )
+
+    app.dependency_overrides[get_user_repository] = lambda: users
+    app.dependency_overrides[get_ticket_repository] = lambda: tickets
+    app.dependency_overrides[get_message_repository] = lambda: messages
+    app.dependency_overrides[get_notification_repository] = lambda: notifs
+    app.dependency_overrides[get_chat_service] = lambda: ChatService(client=sarvam_client)
+    app.dependency_overrides[get_translation_service] = lambda: TranslationService(
+        client=sarvam_client
+    )
+
+    t_cust = {"Authorization": f"Bearer {create_access_token(cust.id, 'customer')[0]}"}
+
+    with TestClient(app) as client:
+        langs = client.get("/api/v1/customer/languages").json()
+        assert len(langs) == 11
+        assert any(l["code"] == "od" and l["bcp47"] == "od-IN" for l in langs)
+
+        ui_res = client.post(
+            "/api/v1/customer/translate-ui",
+            headers=t_cust,
+            json={
+                "target_language": "mr",
+                "strings": {"title": "Customer Portal"},
+            },
+        )
+        assert ui_res.status_code == 200
+        assert ui_res.json()["translations"]["title"] == "मराठी मजकूर"
+        assert ui_res.json()["partial_failure"] is False
+
+        # Dual chat preferences (Hindi spoken -> Marathi response)
+        chat_res = client.post(
+            "/api/v1/customer/ai-chat",
+            headers=t_cust,
+            json={
+                "message": "मेरा ऑर्डर कहाँ है?",
+                "spoken_language": "hi",
+                "preferred_language": "mr",
+            },
+        )
+        assert chat_res.status_code == 200
+        assert chat_res.json()["reply_text"] == "मराठी मजकूर"
+        # Saved profile preferred_language remains unchanged ("en")
+        assert users.items[cust.id].preferred_language == "en"
+
+    app.dependency_overrides.clear()
+    get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_department_qualification_and_proficiency_assignment() -> None:
+    now = utc_now()
+    low_load_wrong_dept = _make_user(
+        name="General Low Load",
+        email="gen@example.com",
+        role=UserRole.EMPLOYEE,
+        skills=["billing"],
+        languages=["en"],
+    ).model_copy(update={"qualifications": ["accounting"]})
+    specialist = _make_user(
+        name="Billing Specialist",
+        email="spec@example.com",
+        role=UserRole.EMPLOYEE,
+        skills=["billing"],
+        languages=["mr", "en"],
+    )
+    specialist = specialist.model_copy(
+        update={
+            "department": "billing",
+            "qualifications": ["accounting"],
+            "language_proficiency": {"mr": "native"},
+        }
+    )
+
+    ticket = TicketDocument(
+        id=str(ObjectId()),
+        ticket_code="SS-7777",
+        customer_id=str(ObjectId()),
+        title="Tax invoice issue",
+        description="GST mismatch",
+        detected_language="mr",
+        category="billing",
+        department="billing",
+        priority=TicketPriority.HIGH,
+        status=TicketStatus.OPEN,
+        sla_deadline=now,
+        required_skills=["billing"],
+        required_qualifications=["accounting"],
+    )
+
+    s_gen = score_employee(
+        employee=UserPublic.model_validate(
+            low_load_wrong_dept.model_dump(exclude={"password_hash"})
+        ),
+        active_count=0,
+        ticket=ticket,
+    )
+    s_spec = score_employee(
+        employee=UserPublic.model_validate(
+            specialist.model_dump(exclude={"password_hash"})
+        ),
+        active_count=2,
+        ticket=ticket,
+    )
+    assert s_gen is not None and s_spec is not None
+    assert s_spec > s_gen
+
+
+@pytest.mark.asyncio
+async def test_mandatory_qualification_and_skill_eligibility() -> None:
+    now = utc_now()
+    unqualified = _make_user(
+        name="Unqualified Emp",
+        email="unqual@example.com",
+        role=UserRole.EMPLOYEE,
+        skills=["billing"],
+        languages=["en"],
+    )
+    no_skill = _make_user(
+        name="No Skill Emp",
+        email="noskill@example.com",
+        role=UserRole.EMPLOYEE,
+        skills=["delivery"],
+        languages=["en"],
+    ).model_copy(update={"qualifications": ["ccna"]})
+
+    ticket = TicketDocument(
+        id=str(ObjectId()),
+        ticket_code="SS-8888",
+        customer_id=str(ObjectId()),
+        title="Network outage",
+        description="VPN down",
+        detected_language="en",
+        category="technical",
+        department="technical",
+        priority=TicketPriority.HIGH,
+        status=TicketStatus.OPEN,
+        sla_deadline=now,
+        required_skills=["networking"],
+        required_qualifications=["ccna"],
+    )
+
+    ok1, reason1 = is_employee_eligible(
+        employee=UserPublic.model_validate(
+            unqualified.model_dump(exclude={"password_hash"})
+        ),
+        active_count=0,
+        ticket=ticket,
+    )
+    ok2, reason2 = is_employee_eligible(
+        employee=UserPublic.model_validate(
+            no_skill.model_dump(exclude={"password_hash"})
+        ),
+        active_count=0,
+        ticket=ticket,
+    )
+    assert not ok1 and reason1 == "missing_mandatory_qualification"
+    assert not ok2 and reason2 == "missing_required_skill"
+
+    tickets = _RepoTickets()
+    created = await tickets.create(
+        TicketCreate(
+            ticket_code="SS-8889",
+            customer_id=str(ObjectId()),
+            title="Network outage",
+            description="VPN down",
+            category="technical",
+            department="technical",
+            required_skills=["networking"],
+            required_qualifications=["ccna"],
+            sla_deadline=now,
+        )
+    )
+    engine = AssignmentEngine(_RepoUsers([unqualified, no_skill]), tickets, _RepoNotifications())
+    res = await engine.auto_assign(created)
+    assert res.assigned_employee_id is None
+    assert res.assignment_status == "unassigned"
+
+
+def test_multilingual_chat_matrix_and_employee_profile_persistence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-for-unit-tests-32chars")
+    get_settings.cache_clear()
+
+    cust = _make_user(
+        name="Aarav",
+        email="aarav3@example.com",
+        role=UserRole.CUSTOMER,
+        languages=["en"],
+    )
+    emp = _make_user(
+        name="Priya",
+        email="priya3@example.com",
+        role=UserRole.EMPLOYEE,
+        skills=["billing"],
+        languages=["en"],
+    )
+
+    class _UpdatableUsers(_RepoUsers):
+        async def update(self, user_id: str, payload) -> UserInDB | None:
+            u = self.items.get(user_id)
+            if u is None:
+                return None
+            updated = u.model_copy(
+                update={**payload.model_dump(exclude_none=True), "updated_at": utc_now()}
+            )
+            self.items[user_id] = updated
+            return updated
+
+    users = _UpdatableUsers([cust, emp])
+    tickets = _RepoTickets()
+    messages = _RepoMessages()
+    notifs = _RepoNotifications()
+
+    def _mock_sarvam(req: httpx2.Request) -> httpx2.Response:
+        body = json.loads(req.content.decode("utf-8"))
+        if "/translate" in str(req.url):
+            tgt = body.get("target_language_code")
+            if tgt == "mr-IN":
+                return httpx2.Response(200, json={"translated_text": "मराठी उत्तर"})
+            if tgt == "hi-IN":
+                return httpx2.Response(200, json={"translated_text": "हिंदी उत्तर"})
+            return httpx2.Response(200, json={"translated_text": "English reply"})
+        return httpx2.Response(
+            200,
+            json={"choices": [{"message": {"content": "English reply"}}]},
+        )
+
+    sarvam_client = SarvamClient(
+        api_key="sk_test",
+        transport=httpx2.MockTransport(_mock_sarvam),
+    )
+    app.dependency_overrides[get_user_repository] = lambda: users
+    app.dependency_overrides[get_ticket_repository] = lambda: tickets
+    app.dependency_overrides[get_message_repository] = lambda: messages
+    app.dependency_overrides[get_notification_repository] = lambda: notifs
+    app.dependency_overrides[get_chat_service] = lambda: ChatService(client=sarvam_client)
+    app.dependency_overrides[get_translation_service] = lambda: TranslationService(
+        client=sarvam_client
+    )
+
+    t_cust = {"Authorization": f"Bearer {create_access_token(cust.id, 'customer')[0]}"}
+    t_emp = {"Authorization": f"Bearer {create_access_token(emp.id, 'employee')[0]}"}
+
+    with TestClient(app) as client:
+        # Hindi -> Marathi
+        r1 = client.post(
+            "/api/v1/customer/ai-chat",
+            headers=t_cust,
+            json={"message": "मेरा बिल गलत है", "spoken_language": "hi", "preferred_language": "mr"},
+        )
+        assert r1.status_code == 200
+        assert r1.json()["reply_text"] == "मराठी उत्तर"
+
+        # Marathi -> English
+        r2 = client.post(
+            "/api/v1/customer/ai-chat",
+            headers=t_cust,
+            json={
+                "message": "माझा रिफंड कुठे आहे?",
+                "ticket_id": r1.json()["ticket_id"],
+                "spoken_language": "mr",
+                "preferred_language": "en",
+            },
+        )
+        assert r2.status_code == 200
+        assert r2.json()["reply_text"] == "English reply"
+
+        # English -> Hindi
+        r3 = client.post(
+            "/api/v1/customer/ai-chat",
+            headers=t_cust,
+            json={
+                "message": "Please escalate this.",
+                "ticket_id": r1.json()["ticket_id"],
+                "spoken_language": "en",
+                "preferred_language": "hi",
+            },
+        )
+        assert r3.status_code == 200
+        assert r3.json()["reply_text"] == "हिंदी उत्तर"
+        assert users.items[cust.id].preferred_language == "en"
+
+        # Employee profile update persists skills/qualifications/proficiency and cannot change role
+        ep = client.patch(
+            "/api/v1/employee/profile",
+            headers=t_emp,
+            json={
+                "department": "billing",
+                "skills": ["billing", "refund"],
+                "qualifications": ["accounting"],
+                "languages": ["mr", "hi", "en"],
+                "language_proficiency": {"mr": "native", "hi": "fluent"},
+                "is_available": True,
+                "max_capacity": 8,
+                "role": "admin",
+            },
+        )
+        assert ep.status_code == 200
+        body = ep.json()
+        assert body["role"] == "employee"
+        assert body["department"] == "billing"
+        assert body["qualifications"] == ["accounting"]
+        assert body["language_proficiency"] == {"mr": "native", "hi": "fluent"}
+        assert body["max_capacity"] == 8
 
     app.dependency_overrides.clear()
     get_settings.cache_clear()

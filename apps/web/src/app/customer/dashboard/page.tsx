@@ -24,12 +24,14 @@ import { ApiError } from "@/lib/api/client";
 import {
   fetchCustomerNotifications,
   fetchCustomerTickets,
+  fetchSupportedLanguages,
   markCustomerNotificationRead,
   updateCustomerProfile,
   type BackendTicketStatus,
   type CustomerNotification,
   type CustomerProfile,
   type CustomerTicket,
+  type LanguageCapability,
 } from "@/lib/api/customer";
 import { clearAuthToken } from "@/lib/auth-storage";
 import { Button } from "@/components/ui/Button";
@@ -37,6 +39,8 @@ import { LanguageSelector } from "@/components/ui/LanguageSelector";
 import { CustomerComplaintsTable } from "@/components/customer/CustomerComplaintsTable";
 import { CustomerChatModal } from "@/components/customer/CustomerChatModal";
 import { RaiseComplaintModal } from "@/components/customer/RaiseComplaintModal";
+import { CustomerProfileModal } from "@/components/customer/CustomerProfileModal";
+import { useCustomerUiTranslations } from "@/lib/i18n/customer-ui";
 import { CUSTOMER_LANGUAGES } from "@/lib/mock-customer-data";
 import type {
   ComplaintStatus,
@@ -45,33 +49,6 @@ import type {
   NotificationItem,
   SidebarNavItem,
 } from "@/types/dashboard";
-
-const shortcuts = [
-  {
-    icon: Truck,
-    iconColor: "text-primary",
-    title: "Track Delivery",
-    description: "Check live status for active orders",
-  },
-  {
-    icon: CreditCard,
-    iconColor: "text-accent-text",
-    title: "Request Refund",
-    description: "Return items or dispute charges",
-  },
-  {
-    icon: Receipt,
-    iconColor: "text-primary",
-    title: "Download Invoice",
-    description: "Get tax receipts and billing PDFs",
-  },
-  {
-    icon: AlertTriangle,
-    iconColor: "text-accent-text",
-    title: "Report an Issue",
-    description: "File a new product or service complaint",
-  },
-];
 
 export default function CustomerDashboardPage() {
   return (
@@ -100,6 +77,7 @@ function normalizeLanguageCode(lang?: string | null): LanguageCode {
   const base = (lang || "").trim().toLowerCase().split("-")[0] as LanguageCode;
   return SUPPORTED_LANGUAGES.has(base) ? base : "en";
 }
+
 const ISO_WITHOUT_TZ_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
 
@@ -170,11 +148,23 @@ function CustomerDashboardContent({
   const [language, setLanguage] = useState<LanguageCode>(() =>
     normalizeLanguageCode(initialProfile.preferred_language)
   );
+  const [spokenLanguage, setSpokenLanguage] = useState<LanguageCode>(() =>
+    normalizeLanguageCode(
+      initialProfile.spoken_language || initialProfile.preferred_language
+    )
+  );
+  const [supportedLanguages, setSupportedLanguages] = useState<
+    LanguageCapability[]
+  >([]);
   const [isSavingLanguage, setIsSavingLanguage] = useState(false);
   const [languageError, setLanguageError] = useState<string | null>(null);
   const [failedLanguage, setFailedLanguage] = useState<LanguageCode | null>(
     null
   );
+
+  const { t, isTranslatingUi, translationNotice } =
+    useCustomerUiTranslations(language);
+
   const [complaints, setComplaints] = useState<CustomerComplaint[]>([]);
   const [totalTickets, setTotalTickets] = useState(0);
   const [isLoadingTickets, setIsLoadingTickets] = useState(true);
@@ -192,6 +182,7 @@ function CustomerDashboardContent({
     topic?: string;
   }>({ open: false });
   const [complaintModalOpen, setComplaintModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [createdBanner, setCreatedBanner] = useState<{
     id: string;
     ticketCode: string;
@@ -272,6 +263,12 @@ function CustomerDashboardContent({
 
   useEffect(() => {
     let cancelled = false;
+    fetchSupportedLanguages()
+      .then((langs) => {
+        if (!cancelled) setSupportedLanguages(langs);
+      })
+      .catch(() => undefined);
+
     fetchCustomerTickets({ limit: 20 })
       .then((response) => {
         if (cancelled) return;
@@ -298,13 +295,7 @@ function CustomerDashboardContent({
           setIsLoadingTickets(false);
         }
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [router]);
 
-  useEffect(() => {
-    let cancelled = false;
     fetchCustomerNotifications()
       .then((items) => {
         if (cancelled) return;
@@ -329,6 +320,7 @@ function CustomerDashboardContent({
           setNotificationsLoading(false);
         }
       });
+
     return () => {
       cancelled = true;
     };
@@ -412,10 +404,61 @@ function CustomerDashboardContent({
     [isSavingLanguage, language, router]
   );
 
+  const handleSpokenLanguageChange = useCallback(
+    async (nextSpoken: LanguageCode) => {
+      const previousSpoken = spokenLanguage;
+      setSpokenLanguage(nextSpoken);
+      try {
+        const updated = await updateCustomerProfile({
+          spoken_language: nextSpoken,
+        });
+        setProfile((prev) => ({ ...prev, ...updated }));
+        setSpokenLanguage(
+          normalizeLanguageCode(updated.spoken_language || nextSpoken)
+        );
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearAuthToken();
+          router.replace("/login");
+          return;
+        }
+        setSpokenLanguage(previousSpoken);
+      }
+    },
+    [router, spokenLanguage]
+  );
+
+  const handleSaveProfile = async (payload: {
+    full_name: string;
+    preferred_language: LanguageCode;
+    spoken_language: LanguageCode;
+  }): Promise<string | null> => {
+    try {
+      const updated = await updateCustomerProfile(payload);
+      setProfile((prev) => ({ ...prev, ...updated }));
+      setLanguage(normalizeLanguageCode(updated.preferred_language));
+      setSpokenLanguage(
+        normalizeLanguageCode(
+          updated.spoken_language || updated.preferred_language
+        )
+      );
+      return null;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearAuthToken();
+        router.replace("/login");
+        return null;
+      }
+      return err instanceof ApiError
+        ? err.message
+        : "Unable to update profile.";
+    }
+  };
+
   const dashboardUser = {
     initials: getInitials(profile.full_name),
     name: profile.full_name,
-    roleLabel: "Customer Account",
+    roleLabel: t.portalTitle,
   };
 
   const inProgressCount = complaints.filter(
@@ -427,19 +470,61 @@ function CustomerDashboardContent({
   const unreadNotifCount = notifications.filter((n) => n.isRead === false).length;
 
   const navItems: SidebarNavItem[] = [
-    { id: "home", label: "Home", href: "#top", icon: Home },
+    { id: "home", label: t.navHome, href: "#top", icon: Home },
     {
       id: "complaints",
-      label: "My Complaints",
+      label: t.navComplaints,
       href: "#complaints",
       icon: ReceiptText,
       badge: totalTickets || complaints.length,
       badgeTone: "primary",
     },
-    { id: "ai-chat", label: "AI Support Chat", href: "#ai-chat", icon: MessageSquare },
-    { id: "shortcuts", label: "Orders & Billing", href: "#shortcuts", icon: Package },
-    { id: "help", label: "Support Options", href: "#shortcuts", icon: HelpCircle },
+    { id: "ai-chat", label: t.navAiChat, href: "#ai-chat", icon: MessageSquare },
+    { id: "shortcuts", label: t.navShortcuts, href: "#shortcuts", icon: Package },
+    { id: "help", label: t.navSupport, href: "#shortcuts", icon: HelpCircle },
   ];
+
+  const shortcuts = [
+    {
+      key: "track",
+      icon: Truck,
+      iconColor: "text-primary",
+      title: t.shortcutTrackTitle,
+      description: t.shortcutTrackDesc,
+    },
+    {
+      key: "refund",
+      icon: CreditCard,
+      iconColor: "text-accent-text",
+      title: t.shortcutRefundTitle,
+      description: t.shortcutRefundDesc,
+    },
+    {
+      key: "invoice",
+      icon: Receipt,
+      iconColor: "text-primary",
+      title: t.shortcutInvoiceTitle,
+      description: t.shortcutInvoiceDesc,
+    },
+    {
+      key: "report",
+      icon: AlertTriangle,
+      iconColor: "text-accent-text",
+      title: t.shortcutReportTitle,
+      description: t.shortcutReportDesc,
+    },
+  ];
+
+  const languageOptions =
+    supportedLanguages.length > 0
+      ? supportedLanguages
+          .filter((l) => l.chat && l.translation)
+          .map((l) => ({
+            code: l.code as LanguageCode,
+            label: l.label,
+            greeting: "",
+          }))
+      : CUSTOMER_LANGUAGES;
 
   const handleComplaintCreated = (ticket: CustomerTicket) => {
     const mapped = mapTicketToComplaint(ticket);
@@ -447,6 +532,7 @@ function CustomerDashboardContent({
       mapped,
       ...prev.filter((item) => item.id !== mapped.id),
     ]);
+    setTotalTickets((prev) => prev + 1);
     setCreatedBanner({
       id: ticket.id,
       ticketCode: mapped.ticketCode ?? ticket.ticket_code,
@@ -454,6 +540,7 @@ function CustomerDashboardContent({
     setSelectedComplaint(mapped);
     void loadTickets({ silent: true });
   };
+
   const handleNavSelect = (id: string) => {
     setActiveNavId(id);
     if (id === "ai-chat") {
@@ -463,25 +550,36 @@ function CustomerDashboardContent({
 
   return (
     <DashboardShell
-      portalTitle="Customer Portal"
+      portalTitle={t.portalTitle}
       navItems={navItems}
       activeNavId={activeNavId}
       onSelectNav={handleNavSelect}
       user={dashboardUser}
+      onOpenProfile={() => setProfileModalOpen(true)}
       notifications={notifications}
       notificationsLoading={notificationsLoading}
       notificationsError={notificationsError}
       onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
+      labels={{
+        notificationsTitle: t.notificationsTitle,
+        newSuffix: t.newSuffix,
+        loadingNotifications: t.loadingNotifications,
+        emptyNotifications: t.emptyNotifications,
+        unreadLabel: t.unreadLabel,
+        markAsRead: t.markAsRead,
+        signOut: t.signOut,
+        profileLabel: t.profileLabel,
+      }}
       headerRight={
         <div className="flex items-center gap-2">
-          {isSavingLanguage && (
+          {(isSavingLanguage || isTranslatingUi) && (
             <span className="font-body text-body-sm text-secondary-text hidden sm:inline">
-              Saving…
+              {isTranslatingUi ? t.translating : t.saving}
             </span>
           )}
           <LanguageSelector
             value={language}
-            options={CUSTOMER_LANGUAGES}
+            options={languageOptions}
             disabled={isSavingLanguage}
             onChange={(code) => void handleLanguageChange(code)}
           />
@@ -501,9 +599,18 @@ function CustomerDashboardContent({
               onClick={() => void handleLanguageChange(failedLanguage)}
               className="px-2.5 py-1 rounded bg-surface border border-border text-dark-text font-label text-label-sm hover:bg-surface-subtle shrink-0 cursor-pointer disabled:opacity-50"
             >
-              Retry
+              {t.retry}
             </button>
           )}
+        </div>
+      )}
+
+      {translationNotice && (
+        <div
+          role="status"
+          className="p-2.5 rounded-md bg-warning-container text-on-warning-container border border-border font-body text-body-sm"
+        >
+          {translationNotice}
         </div>
       )}
 
@@ -514,23 +621,22 @@ function CustomerDashboardContent({
       >
         <div>
           <h1 className="font-headline text-headline-md text-dark-text">
-            Welcome back, {dashboardUser.name.split(" ")[0]}
+            {t.welcomePrefix} {dashboardUser.name.split(" ")[0]}
           </h1>
           <p className="font-body text-body-md text-secondary-text mt-1">
-            Get instant answers from our multilingual AI assistant or track your
-            active support requests.
+            {t.welcomeSubtitle}
           </p>
         </div>
       </section>
 
       {/* Customer Overview KPIs (Real Backend Data) */}
       <section
-        aria-label="Account summary"
+        aria-label={t.kpiTotal}
         className="grid grid-cols-2 lg:grid-cols-4 gap-4"
       >
         <div className="bg-surface border border-border rounded-md p-4">
           <p className="font-label text-label-md text-secondary-text">
-            Total Complaints
+            {t.kpiTotal}
           </p>
           <p className="font-headline text-headline-md text-dark-text tabular-nums mt-1">
             {isLoadingTickets ? "—" : totalTickets}
@@ -538,7 +644,7 @@ function CustomerDashboardContent({
         </div>
         <div className="bg-surface border border-border rounded-md p-4">
           <p className="font-label text-label-md text-secondary-text">
-            Active / Pending
+            {t.kpiActive}
           </p>
           <p className="font-headline text-headline-md text-primary tabular-nums mt-1">
             {isLoadingTickets ? "—" : inProgressCount}
@@ -546,7 +652,7 @@ function CustomerDashboardContent({
         </div>
         <div className="bg-surface border border-border rounded-md p-4">
           <p className="font-label text-label-md text-secondary-text">
-            Resolved
+            {t.kpiResolved}
           </p>
           <p className="font-headline text-headline-md text-accent-text tabular-nums mt-1">
             {isLoadingTickets ? "—" : resolvedCount}
@@ -554,7 +660,7 @@ function CustomerDashboardContent({
         </div>
         <div className="bg-surface border border-border rounded-md p-4">
           <p className="font-label text-label-md text-secondary-text">
-            Unread Alerts
+            {t.kpiUnread}
           </p>
           <p className="font-headline text-headline-md text-dark-text tabular-nums mt-1">
             {notificationsLoading ? "—" : unreadNotifCount}
@@ -573,17 +679,13 @@ function CustomerDashboardContent({
               className="w-1.5 h-1.5 rounded-full bg-accent"
               aria-hidden="true"
             />
-            <span className="font-label text-label-sm">
-              24/7 Multilingual AI Assistant
-            </span>
+            <span className="font-label text-label-sm">{t.aiBadge}</span>
           </div>
           <h2 className="font-headline text-headline-md text-dark-text">
-            Need help with an order or complaint?
+            {t.aiHeading}
           </h2>
           <p className="font-body text-body-md text-secondary-text">
-            Describe your issue by text or voice in your preferred language.
-            Most billing and delivery questions are resolved in under two
-            minutes.
+            {t.aiDescription}
           </p>
         </div>
 
@@ -595,7 +697,7 @@ function CustomerDashboardContent({
             onClick={() => setChatState({ open: true })}
           >
             <MessageSquare className="h-[18px] w-[18px]" aria-hidden="true" />
-            <span>Start AI Support Chat</span>
+            <span>{t.startAiChat}</span>
           </Button>
           <Button
             type="button"
@@ -603,8 +705,11 @@ function CustomerDashboardContent({
             size="lg"
             onClick={() => setChatState({ open: true })}
           >
-            <Mic className="h-[18px] w-[18px] text-accent-text" aria-hidden="true" />
-            <span>Voice Help</span>
+            <Mic
+              className="h-[18px] w-[18px] text-accent-text"
+              aria-hidden="true"
+            />
+            <span>{t.voiceHelp}</span>
           </Button>
         </div>
       </section>
@@ -612,15 +717,15 @@ function CustomerDashboardContent({
       {/* Order Support Shortcuts */}
       <section id="shortcuts" className="flex flex-col gap-3">
         <h2 className="font-headline text-headline-sm text-dark-text">
-          Order Support Shortcuts
+          {t.shortcutsHeading}
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-          {shortcuts.map(({ icon: Icon, iconColor, title, description }) => (
+          {shortcuts.map(({ key, icon: Icon, iconColor, title, description }) => (
             <button
-              key={title}
+              key={key}
               type="button"
               onClick={() => {
-                if (title === "Report an Issue") {
+                if (key === "report") {
                   setComplaintModalOpen(true);
                 } else {
                   setChatState({ open: true, topic: title });
@@ -654,7 +759,7 @@ function CustomerDashboardContent({
           <div className="flex items-center gap-2.5 min-w-0">
             <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
             <p className="font-body text-body-sm">
-              Complaint submitted successfully — Ticket{" "}
+              {t.complaintSubmitted}{" "}
               <span className="font-mono font-semibold">
                 {createdBanner.ticketCode}
               </span>{" "}
@@ -664,7 +769,7 @@ function CustomerDashboardContent({
           <button
             type="button"
             onClick={() => setCreatedBanner(null)}
-            aria-label="Dismiss confirmation"
+            aria-label="Dismiss"
             className="p-1 rounded hover:bg-surface/40 cursor-pointer shrink-0"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -684,16 +789,20 @@ function CustomerDashboardContent({
         isLoading={isLoadingTickets}
         errorMessage={ticketsError}
         onRetry={() => void loadTickets()}
+        t={t}
       />
 
       {selectedComplaint && (
         <div className="bg-surface border border-border rounded-md p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p className="font-label text-label-md text-dark-text">
-              Selected Request: {selectedComplaint.ticketCode ?? selectedComplaint.id} ({selectedComplaint.orderId})
+              {t.selectedRequest}{" "}
+              {selectedComplaint.ticketCode ?? selectedComplaint.id} (
+              {selectedComplaint.orderId})
             </p>
             <p className="font-body text-body-sm text-secondary-text mt-0.5">
-              {selectedComplaint.summary} — Status: {selectedComplaint.status}
+              {selectedComplaint.summary} — {t.statusLabel}{" "}
+              {selectedComplaint.status}
             </p>
           </div>
           <Button
@@ -704,11 +813,13 @@ function CustomerDashboardContent({
               handleTicketIdChange(selectedComplaint.id);
               setChatState({
                 open: true,
-                topic: `Follow up on ${selectedComplaint.ticketCode ?? selectedComplaint.id}`,
+                topic: `Follow up on ${
+                  selectedComplaint.ticketCode ?? selectedComplaint.id
+                }`,
               });
             }}
           >
-            Ask AI about this request
+            {t.askAiRequest}
           </Button>
         </div>
       )}
@@ -720,7 +831,13 @@ function CustomerDashboardContent({
           open={chatState.open}
           initialTopic={chatState.topic}
           language={language}
+          spokenLanguage={spokenLanguage}
+          languages={supportedLanguages}
+          t={t}
           onLanguageChange={(code) => void handleLanguageChange(code)}
+          onSpokenLanguageChange={(code) =>
+            void handleSpokenLanguageChange(code)
+          }
           ticketId={activeTicketId}
           onTicketIdChange={handleTicketIdChange}
           onClose={() => {
@@ -734,9 +851,36 @@ function CustomerDashboardContent({
       <RaiseComplaintModal
         open={complaintModalOpen}
         language={language}
+        t={t}
         onClose={() => setComplaintModalOpen(false)}
         onCreated={handleComplaintCreated}
       />
+
+      {/* Customer Profile Modal */}
+      {profileModalOpen && (
+        <CustomerProfileModal
+          open={profileModalOpen}
+          profile={profile}
+          languages={
+            supportedLanguages.length > 0
+              ? supportedLanguages
+              : languageOptions.map((o) => ({
+                  code: o.code,
+                  bcp47: `${o.code}-IN`,
+                  label: o.label,
+                  chat: true,
+                  translation: true,
+                  stt: true,
+                  tts: true,
+                }))
+          }
+          responseLanguage={language}
+          spokenLanguage={spokenLanguage}
+          t={t}
+          onClose={() => setProfileModalOpen(false)}
+          onSave={handleSaveProfile}
+        />
+      )}
     </DashboardShell>
   );
 }

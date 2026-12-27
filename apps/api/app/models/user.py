@@ -28,9 +28,14 @@ class UserCreate(BaseModel):
     password_hash: str = Field(..., min_length=1)
     role: PublicRegistrationRole = PublicRegistrationRole.CUSTOMER
     preferred_language: str = Field(default="en", min_length=2, max_length=16)
+    spoken_language: str = Field(default="en", min_length=2, max_length=16)
     is_active: bool = True
+    department: str = "general"
     skills: list[str] = Field(default_factory=list)
+    qualifications: list[str] = Field(default_factory=list)
+    experience_years: int = Field(default=0, ge=0, le=60)
     languages: list[str] = Field(default_factory=lambda: ["en"])
+    language_proficiency: dict[str, str] = Field(default_factory=dict)
     is_available: bool = True
     max_capacity: int = Field(default=10, ge=1, le=100)
 
@@ -40,9 +45,14 @@ class UserUpdate(BaseModel):
 
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
     preferred_language: str | None = Field(default=None, min_length=2, max_length=16)
+    spoken_language: str | None = Field(default=None, min_length=2, max_length=16)
     is_active: bool | None = None
+    department: str | None = Field(default=None, min_length=2, max_length=80)
     skills: list[str] | None = None
+    qualifications: list[str] | None = None
+    experience_years: int | None = Field(default=None, ge=0, le=60)
     languages: list[str] | None = None
+    language_proficiency: dict[str, str] | None = None
     is_available: bool | None = None
     max_capacity: int | None = Field(default=None, ge=1, le=100)
 
@@ -58,9 +68,14 @@ class UserInDB(BaseModel):
     password_hash: str
     role: UserRole
     preferred_language: str = "en"
+    spoken_language: str = "en"
     is_active: bool = True
+    department: str = "general"
     skills: list[str] = Field(default_factory=list)
+    qualifications: list[str] = Field(default_factory=list)
+    experience_years: int = 0
     languages: list[str] = Field(default_factory=lambda: ["en"])
+    language_proficiency: dict[str, str] = Field(default_factory=dict)
     is_available: bool = True
     max_capacity: int = 10
     created_at: datetime = Field(default_factory=utc_now)
@@ -75,9 +90,14 @@ class UserPublic(BaseModel):
     email: EmailStr
     role: UserRole
     preferred_language: str = "en"
+    spoken_language: str = "en"
     is_active: bool = True
+    department: str = "general"
     skills: list[str] = Field(default_factory=list)
+    qualifications: list[str] = Field(default_factory=list)
+    experience_years: int = 0
     languages: list[str] = Field(default_factory=lambda: ["en"])
+    language_proficiency: dict[str, str] = Field(default_factory=dict)
     is_available: bool = True
     max_capacity: int = 10
     created_at: datetime

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Search } from "lucide-react";
+import { CUSTOMER_UI_EN, type CustomerUiDictionary } from "@/lib/i18n/customer-ui";
 import type { ComplaintStatus, CustomerComplaint } from "@/types/dashboard";
 
 interface CustomerComplaintsTableProps {
@@ -15,6 +16,7 @@ interface CustomerComplaintsTableProps {
   isLoading?: boolean;
   errorMessage?: string | null;
   onRetry?: () => void;
+  t?: CustomerUiDictionary;
 }
 
 const statusFilters: Array<"All" | ComplaintStatus> = [
@@ -58,9 +60,23 @@ export function CustomerComplaintsTable({
   isLoading = false,
   errorMessage = null,
   onRetry,
+  t = CUSTOMER_UI_EN,
 }: CustomerComplaintsTableProps) {
   const [statusFilter, setStatusFilter] = useState<"All" | ComplaintStatus>("All");
   const [searchQuery, setSearchQuery] = useState("");
+
+  const statusLabel = (s: "All" | ComplaintStatus): string => {
+    switch (s) {
+      case "All":
+        return t.filterAll;
+      case "In Progress":
+        return t.filterInProgress;
+      case "Pending":
+        return t.filterPending;
+      case "Resolved":
+        return t.filterResolved;
+    }
+  };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filtered = complaints.filter((item) => {
@@ -80,11 +96,11 @@ export function CustomerComplaintsTable({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h2 className="font-headline text-headline-sm text-dark-text">
-            Recent Complaints
+            {t.recentComplaints}
           </h2>
           {typeof totalCount === "number" && (
             <span className="font-label text-label-sm text-secondary-text tabular-nums">
-              ({complaints.length} of {totalCount})
+              ({complaints.length} / {totalCount})
             </span>
           )}
         </div>
@@ -99,14 +115,14 @@ export function CustomerComplaintsTable({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search ticket or order…"
-              aria-label="Search complaints"
+              placeholder={t.searchPlaceholder}
+              aria-label={t.searchPlaceholder}
               className="pl-8 pr-2.5 py-1 rounded border border-border bg-surface text-dark-text placeholder:text-secondary-text font-body text-body-sm focus:border-primary focus:outline-none w-44 sm:w-52"
             />
           </div>
           <div
             role="tablist"
-            aria-label="Filter complaints by status"
+            aria-label={t.recentComplaints}
             className="inline-flex items-center rounded border border-border bg-surface p-0.5"
           >
             {statusFilters.map((tab) => {
@@ -124,7 +140,7 @@ export function CustomerComplaintsTable({
                       : "text-secondary-text hover:text-dark-text"
                   }`}
                 >
-                  {tab}
+                  {statusLabel(tab)}
                 </button>
               );
             })}
@@ -135,7 +151,7 @@ export function CustomerComplaintsTable({
             onClick={() => setStatusFilter("All")}
             className="font-label text-label-md text-primary hover:text-primary-hover cursor-pointer"
           >
-            View all requests
+            {t.viewAllRequests}
           </button>
         </div>
       </div>
@@ -144,10 +160,10 @@ export function CustomerComplaintsTable({
         {isLoading ? (
           <div className="p-8 text-center flex flex-col items-center gap-2">
             <p className="font-title text-title-md text-dark-text">
-              Loading your complaints…
+              {t.loadingComplaints}
             </p>
             <p className="font-body text-body-sm text-secondary-text">
-              Fetching your latest support tickets.
+              {t.loadingComplaintsSub}
             </p>
           </div>
         ) : errorMessage ? (
@@ -156,7 +172,7 @@ export function CustomerComplaintsTable({
             className="p-8 text-center flex flex-col items-center gap-3"
           >
             <p className="font-title text-title-md text-dark-text">
-              Unable to load complaints
+              {t.errorComplaints}
             </p>
             <p className="font-body text-body-sm text-secondary-text">
               {errorMessage}
@@ -167,28 +183,26 @@ export function CustomerComplaintsTable({
                 onClick={onRetry}
                 className="px-3 py-1.5 rounded border border-border bg-background hover:bg-surface-subtle font-label text-label-sm text-dark-text cursor-pointer"
               >
-                Retry
+                {t.retry}
               </button>
             )}
           </div>
         ) : complaints.length === 0 ? (
           <div className="p-8 text-center flex flex-col items-center gap-2">
             <p className="font-title text-title-md text-dark-text">
-              No support complaints yet
+              {t.emptyComplaints}
             </p>
             <p className="font-body text-body-sm text-secondary-text">
-              Start an AI support chat above whenever you need help with an
-              order or billing question.
+              {t.emptyComplaintsSub}
             </p>
           </div>
         ) : filtered.length === 0 ? (
           <div className="p-8 text-center flex flex-col items-center gap-2">
             <p className="font-title text-title-md text-dark-text">
-              No complaints match &ldquo;{statusFilter}&rdquo;
+              {t.emptyFilter}
             </p>
             <p className="font-body text-body-sm text-secondary-text">
-              Select another status filter or start a new AI support chat to
-              register a complaint.
+              {t.emptyComplaintsSub}
             </p>
           </div>
         ) : (
@@ -200,31 +214,31 @@ export function CustomerComplaintsTable({
                     scope="col"
                     className="px-4 py-3 font-label text-label-md text-secondary-text"
                   >
-                    Request ID
+                    {t.colRequestId}
                   </th>
                   <th
                     scope="col"
                     className="px-4 py-3 font-label text-label-md text-secondary-text"
                   >
-                    Complaint Summary
+                    {t.colSummary}
                   </th>
                   <th
                     scope="col"
                     className="px-4 py-3 font-label text-label-md text-secondary-text"
                   >
-                    Order
+                    {t.colOrder}
                   </th>
                   <th
                     scope="col"
                     className="px-4 py-3 font-label text-label-md text-secondary-text"
                   >
-                    Status
+                    {t.colStatus}
                   </th>
                   <th
                     scope="col"
                     className="px-4 py-3 font-label text-label-md text-secondary-text text-right"
                   >
-                    Last Updated
+                    {t.colLastUpdated}
                   </th>
                 </tr>
               </thead>
@@ -266,7 +280,7 @@ export function CustomerComplaintsTable({
                             className={`w-1.5 h-1.5 rounded-full ${badge.dot}`}
                             aria-hidden="true"
                           />
-                          <span>{item.status}</span>
+                          <span>{statusLabel(item.status)}</span>
                         </span>
                       </td>
                       <td className="px-4 py-3.5 font-body text-body-sm text-secondary-text text-right tabular-nums">
@@ -289,7 +303,7 @@ export function CustomerComplaintsTable({
             onClick={onLoadMore}
             className="px-4 py-1.5 rounded border border-border bg-surface hover:bg-surface-subtle font-label text-label-md text-dark-text cursor-pointer disabled:opacity-50"
           >
-            {isLoadingMore ? "Loading more…" : "Load more complaints"}
+            {isLoadingMore ? t.loadingMore : t.loadMore}
           </button>
         </div>
       )}

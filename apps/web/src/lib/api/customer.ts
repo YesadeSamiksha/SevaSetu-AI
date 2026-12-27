@@ -1,5 +1,5 @@
 import type { AuthUser } from "@/lib/api/auth";
-import { ApiError, apiRequest } from "@/lib/api/client";
+import { ApiError, apiRequest, type ApiRequestOptions } from "@/lib/api/client";
 import { getAuthToken } from "@/lib/auth-storage";
 
 export type CustomerProfile = AuthUser;
@@ -7,6 +7,24 @@ export type CustomerProfile = AuthUser;
 export interface CustomerProfileUpdate {
   full_name?: string;
   preferred_language?: string;
+  spoken_language?: string;
+}
+
+export interface LanguageCapability {
+  code: string;
+  bcp47: string;
+  label: string;
+  chat: boolean;
+  translation: boolean;
+  stt: boolean;
+  tts: boolean;
+}
+
+export interface CustomerUiTranslateResponse {
+  target_language: string;
+  translations: Record<string, string>;
+  translated: boolean;
+  partial_failure: boolean;
 }
 
 export type BackendTicketPriority = "low" | "medium" | "high" | "urgent";
@@ -121,7 +139,7 @@ function toUserSafeError(err: unknown): ApiError {
 
 async function customerRequest<T>(
   path: string,
-  options: RequestInit = {}
+  options: ApiRequestOptions = {}
 ): Promise<T> {
   const headers = new Headers(options.headers);
   const authHeaders = requireAuthHeaders();
@@ -214,5 +232,28 @@ export async function markCustomerNotificationRead(
   return customerRequest<CustomerNotification>(
     `/api/v1/customer/notifications/${encodeURIComponent(notificationId)}/read`,
     { method: "PATCH" }
+  );
+}
+
+export async function fetchSupportedLanguages(): Promise<LanguageCapability[]> {
+  return apiRequest<LanguageCapability[]>("/api/v1/customer/languages", {
+    method: "GET",
+  });
+}
+
+export async function translateCustomerUi(
+  targetLanguage: string,
+  strings: Record<string, string>
+): Promise<CustomerUiTranslateResponse> {
+  return customerRequest<CustomerUiTranslateResponse>(
+    "/api/v1/customer/translate-ui",
+    {
+      method: "POST",
+      timeoutMs: 30_000,
+      body: JSON.stringify({
+        target_language: targetLanguage,
+        strings,
+      }),
+    }
   );
 }

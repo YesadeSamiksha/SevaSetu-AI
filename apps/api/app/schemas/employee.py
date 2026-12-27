@@ -34,6 +34,21 @@ class EmployeeReplyRequest(BaseModel):
     translate_to_customer_language: bool = True
 
 
+class EmployeeProfileUpdate(BaseModel):
+    """Fields an employee may update on their own operational profile."""
+
+    full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    preferred_language: str | None = Field(default=None, min_length=2, max_length=16)
+    department: str | None = Field(default=None, min_length=2, max_length=80)
+    skills: list[str] | None = None
+    qualifications: list[str] | None = None
+    experience_years: int | None = Field(default=None, ge=0, le=60)
+    languages: list[str] | None = None
+    language_proficiency: dict[str, str] | None = None
+    is_available: bool | None = None
+    max_capacity: int | None = Field(default=None, ge=1, le=100)
+
+
 class EmployeeDashboardSummaryResponse(BaseModel):
     """Operational metrics calculated strictly from the employee's assigned tickets."""
 

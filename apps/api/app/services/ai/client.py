@@ -51,7 +51,7 @@ class SarvamClient:
         api_key: str | None = None,
         base_url: str | None = None,
         timeout_seconds: float | None = None,
-        max_retries: int = 2,
+        max_retries: int | None = None,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         settings = get_settings()
@@ -64,8 +64,11 @@ class SarvamClient:
             if timeout_seconds is not None
             else settings.sarvam_timeout_seconds
         )
-        self._max_retries = max_retries
+        self._max_retries = (
+            max_retries if max_retries is not None else settings.sarvam_max_retries
+        )
         self._transport = transport
+        self.last_retry_count = 0
 
     def ensure_configured(self) -> str:
         """Verify that SARVAM_API_KEY is present without exposing it."""
@@ -152,12 +155,17 @@ class SarvamClient:
         )
 
     async def post_json(
-        self, path: str, payload: dict[str, Any]
+        self,
+        path: str,
+        payload: dict[str, Any],
+        *,
+        allow_status_retries: bool = True,
     ) -> dict[str, Any]:
         """Send an async JSON POST request with bounded retries on transient errors."""
         return await self._request_with_retry(
             method="POST",
             path=path,
+            allow_status_retries=allow_status_retries,
             json=payload,
         )
 
@@ -166,11 +174,14 @@ class SarvamClient:
         path: str,
         data: dict[str, Any],
         files: dict[str, Any],
+        *,
+        allow_status_retries: bool = True,
     ) -> dict[str, Any]:
         """Send an async multipart/form-data POST request."""
         return await self._request_with_retry(
             method="POST",
             path=path,
+            allow_status_retries=allow_status_retries,
             data=data,
             files=files,
         )
@@ -179,17 +190,21 @@ class SarvamClient:
         self,
         method: str,
         path: str,
+        *,
+        allow_status_retries: bool = True,
         **kwargs: Any,
     ) -> dict[str, Any]:
         headers = self._headers()
         url = f"{self._base_url}{path}"
         request_id = uuid.uuid4().hex[:12]
+        self.last_retry_count = 0
 
         async with httpx2.AsyncClient(
             timeout=self._timeout,
             transport=self._transport,
         ) as client:
             for attempt in range(self._max_retries + 1):
+                self.last_retry_count = attempt
                 try:
                     response = await client.request(
                         method=method,
@@ -198,10 +213,11 @@ class SarvamClient:
                         **kwargs,
                     )
                     if (
-                        response.status_code in _TRANSIENT_STATUS_CODES
+                        allow_status_retries
+                        and response.status_code in _TRANSIENT_STATUS_CODES
                         and attempt < self._max_retries
                     ):
-                        await asyncio.sleep(0.25 * (attempt + 1))
+                        await asyncio.sleep(0.5 * (2**attempt))
                         continue
 
                     self._raise_for_status(response, request_id, path)

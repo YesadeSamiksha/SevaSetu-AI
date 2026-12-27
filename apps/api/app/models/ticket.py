@@ -46,7 +46,9 @@ class TicketCreate(BaseModel):
     suggested_reply: str | None = None
     confidence_score: float | None = Field(default=None, ge=0.0, le=1.0)
     classification_source: str = "manual"
+    department: str = "general"
     required_skills: list[str] = Field(default_factory=list)
+    required_qualifications: list[str] = Field(default_factory=list)
     assignment_status: str = "unassigned"
     assignment_reason: str | None = None
     assignment_history: list[dict[str, Any]] = Field(default_factory=list)
@@ -63,7 +65,9 @@ class TicketUpdate(BaseModel):
     suggested_policy: str | None = None
     suggested_reply: str | None = None
     confidence_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    department: str | None = None
     required_skills: list[str] | None = None
+    required_qualifications: list[str] | None = None
     assignment_status: str | None = None
     assignment_reason: str | None = None
     assignment_history: list[dict[str, Any]] | None = None
@@ -91,7 +95,9 @@ class TicketDocument(BaseModel):
     suggested_reply: str | None = None
     confidence_score: float | None = None
     classification_source: str = "manual"
+    department: str = "general"
     required_skills: list[str] = Field(default_factory=list)
+    required_qualifications: list[str] = Field(default_factory=list)
     assignment_status: str = "unassigned"
     assignment_reason: str | None = None
     assignment_history: list[dict[str, Any]] = Field(default_factory=list)

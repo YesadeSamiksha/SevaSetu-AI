@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { LanguageSelector } from "@/components/ui/LanguageSelector";
 import { ApiError } from "@/lib/api/client";
+import type { LanguageCapability } from "@/lib/api/customer";
 import {
   fetchTicketMessages,
   sendCustomerAiChat,
@@ -30,6 +31,7 @@ import {
   type BackendChatMessage,
 } from "@/lib/api/customer-chat";
 import { clearAuthToken } from "@/lib/auth-storage";
+import { CUSTOMER_UI_EN, type CustomerUiDictionary } from "@/lib/i18n/customer-ui";
 import { CUSTOMER_LANGUAGES } from "@/lib/mock-customer-data";
 import type { ChatMessage, LanguageCode } from "@/types/dashboard";
 
@@ -37,19 +39,17 @@ interface CustomerChatModalProps {
   open: boolean;
   initialTopic?: string;
   language: LanguageCode;
+  spokenLanguage?: LanguageCode;
+  languages?: LanguageCapability[];
+  t?: CustomerUiDictionary;
   onLanguageChange: (code: LanguageCode) => void;
+  onSpokenLanguageChange?: (code: LanguageCode) => void;
   ticketId: string | null;
   onTicketIdChange: (ticketId: string | null) => void;
   onClose: () => void;
 }
 
 const CHAT_LANGUAGES = CUSTOMER_LANGUAGES;
-
-const quickPrompts = [
-  "Check my order or complaint status",
-  "I was charged twice on my invoice",
-  "Escalate my request to support",
-];
 
 const ISO_WITHOUT_TZ_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
@@ -89,11 +89,34 @@ export function CustomerChatModal({
   open,
   initialTopic,
   language,
+  spokenLanguage = language,
+  languages,
+  t = CUSTOMER_UI_EN,
   onLanguageChange,
+  onSpokenLanguageChange,
   ticketId,
   onTicketIdChange,
   onClose,
 }: CustomerChatModalProps) {
+  const capabilityList: LanguageCapability[] =
+    languages && languages.length > 0
+      ? languages
+      : CHAT_LANGUAGES.map((l) => ({
+          code: l.code,
+          bcp47: `${l.code}-IN`,
+          label: l.label,
+          chat: true,
+          translation: true,
+          stt: true,
+          tts: true,
+        }));
+  const chatOptions = capabilityList
+    .filter((l) => l.chat && l.translation)
+    .map((l) => ({ code: l.code as LanguageCode, label: l.label, greeting: "" }));
+  const spokenOptions = capabilityList.filter((l) => l.stt);
+  const quickPrompts = [t.quickPrompt1, t.quickPrompt2, t.quickPrompt3];
+  const responseCap = capabilityList.find((l) => l.code === language);
+  const spokenCap = capabilityList.find((l) => l.code === spokenLanguage);
   const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState(() =>
@@ -109,6 +132,8 @@ export function CustomerChatModal({
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const localIdRef = useRef(0);
+  const sendingRef = useRef(false);
+  const ttsCacheRef = useRef<Map<string, Blob>>(new Map());
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
 
@@ -184,7 +209,8 @@ export function CustomerChatModal({
 
   const sendMessage = async (text: string, isRetry = false) => {
     const trimmed = text.trim();
-    if (!trimmed || isSending) return;
+    if (!trimmed || isSending || sendingRef.current) return;
+    sendingRef.current = true;
 
     setErrorMessage(null);
     setFailedMessage(null);
@@ -197,7 +223,7 @@ export function CustomerChatModal({
         id: tempId,
         sender: "user",
         text: trimmed,
-        timestamp: "Sending…",
+        timestamp: t.sendingLabel,
       };
       setMessages((prev) => [...prev, optimisticUserMsg]);
       setInput("");
@@ -209,6 +235,7 @@ export function CustomerChatModal({
         message: trimmed,
         ticket_id: ticketId ?? undefined,
         preferred_language: language,
+        spoken_language: spokenLanguage,
       });
 
       if (response.ticket_id !== ticketId) {
@@ -246,7 +273,7 @@ export function CustomerChatModal({
       // Preserve customer message on failure and offer retry
       setMessages((prev) =>
         prev.map((m) =>
-          m.id === tempId ? { ...m, timestamp: "Saved • Retry AI" } : m
+          m.id === tempId ? { ...m, timestamp: t.savedRetryLabel } : m
         )
       );
       setFailedMessage(trimmed);
@@ -256,6 +283,7 @@ export function CustomerChatModal({
           : "Unable to reach AI assistant. Please retry."
       );
     } finally {
+      sendingRef.current = false;
       setIsSending(false);
     }
   };
@@ -291,9 +319,7 @@ export function CustomerChatModal({
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === "undefined"
     ) {
-      setErrorMessage(
-        "Voice recording is not supported in this browser. Please type your message."
-      );
+      setErrorMessage(t.voiceUnsupported);
       return;
     }
     setErrorMessage(null);
@@ -317,7 +343,7 @@ export function CustomerChatModal({
           const res = await transcribeCustomerVoice(
             blob,
             `voice.${ext}`,
-            language
+            spokenLanguage
           );
           if (res.transcript.trim()) {
             setInput((prev) =>
@@ -344,9 +370,7 @@ export function CustomerChatModal({
       recorder.start();
       setIsRecording(true);
     } catch {
-      setErrorMessage(
-        "Microphone access was denied or unavailable. Please allow microphone permission."
-      );
+      setErrorMessage(t.micDenied);
     }
   };
 
@@ -355,7 +379,12 @@ export function CustomerChatModal({
     setSpeakingMessageId(msgId);
     setErrorMessage(null);
     try {
-      const audioBlob = await speakCustomerText(text, language);
+      const cacheKey = `${msgId}:${language}`;
+      let audioBlob = ttsCacheRef.current.get(cacheKey);
+      if (!audioBlob) {
+        audioBlob = await speakCustomerText(text, language);
+        ttsCacheRef.current.set(cacheKey, audioBlob);
+      }
       const url = URL.createObjectURL(audioBlob);
       const audio = new Audio(url);
       audio.onended = () => {
@@ -400,26 +429,52 @@ export function CustomerChatModal({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h3 className="font-title text-title-md text-dark-text truncate">
-                  Seva Setu AI Assistant
+                  {t.chatTitle}
                 </h3>
                 {ticketId && (
                   <span className="px-2 py-0.5 rounded-full bg-primary-container text-primary font-mono text-[11px] shrink-0">
-                    Ticket #{ticketId.slice(-6).toUpperCase()}
+                    #{ticketId.slice(-6).toUpperCase()}
                   </span>
                 )}
               </div>
               <p className="font-body text-body-sm text-secondary-text truncate">
-                Powered by Sarvam AI • 11 Indian Languages
+                {t.chatSubtitle} ({chatOptions.length})
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <LanguageSelector
-              value={language}
-              options={CHAT_LANGUAGES}
-              onChange={onLanguageChange}
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            {onSpokenLanguageChange && (
+              <label className="flex items-center gap-1 px-2 py-1 rounded border border-border bg-background text-body-sm">
+                <span className="font-label text-[11px] text-secondary-text">
+                  {t.spokenLangLabel}:
+                </span>
+                <select
+                  aria-label={t.spokenLangLabel}
+                  value={spokenLanguage}
+                  onChange={(e) =>
+                    onSpokenLanguageChange(e.target.value as LanguageCode)
+                  }
+                  className="bg-transparent border-0 p-0 font-body text-body-sm text-dark-text focus:outline-none cursor-pointer"
+                >
+                  {spokenOptions.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="flex items-center gap-1">
+              <span className="font-label text-[11px] text-secondary-text hidden sm:inline">
+                {t.responseLangLabel}:
+              </span>
+              <LanguageSelector
+                value={language}
+                options={chatOptions}
+                onChange={onLanguageChange}
+              />
+            </div>
             {ticketId && (
               <button
                 type="button"
@@ -429,7 +484,7 @@ export function CustomerChatModal({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-border bg-surface text-dark-text hover:bg-surface-subtle font-label text-label-sm cursor-pointer disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">New</span>
+                <span className="hidden sm:inline">{t.newChat}</span>
               </button>
             )}
             <button
@@ -452,11 +507,10 @@ export function CustomerChatModal({
           ) : messages.length === 0 ? (
             <div className="my-auto text-center max-w-sm mx-auto flex flex-col gap-2">
               <p className="font-title text-title-md text-dark-text">
-                Start a conversation
+                {t.chatEmptyTitle}
               </p>
               <p className="font-body text-body-sm text-secondary-text">
-                Ask about your complaints, orders, or billing in English, Hindi,
-                or Marathi.
+                {t.chatEmptySub}
               </p>
             </div>
           ) : (
@@ -474,7 +528,7 @@ export function CustomerChatModal({
                   <div className="flex items-center gap-2">
                     {msg.sender === "employee" && (
                       <span className="font-label text-[10px] uppercase tracking-wide text-primary">
-                        Support Specialist
+                        {t.supportSpecialist}
                       </span>
                     )}
                     {msg.timestamp && (
@@ -489,16 +543,17 @@ export function CustomerChatModal({
                       </span>
                     )}
                   </div>
-                  {(msg.sender === "ai" || msg.sender === "employee") && (
+                  {(msg.sender === "ai" || msg.sender === "employee") &&
+                    responseCap?.tts !== false && (
                     <button
                       type="button"
                       disabled={speakingMessageId !== null}
                       onClick={() => void handleSpeakMessage(msg.id, msg.text)}
-                      aria-label="Listen to reply"
+                      aria-label={t.listen}
                       className="inline-flex items-center gap-1 font-label text-[11px] text-secondary-text hover:text-primary cursor-pointer disabled:opacity-50"
                     >
                       <Volume2 className="h-3 w-3" aria-hidden="true" />
-                      <span>{speakingMessageId === msg.id ? "Playing…" : "Listen"}</span>
+                      <span>{speakingMessageId === msg.id ? t.playing : t.listen}</span>
                     </button>
                   )}
                 </div>
@@ -511,8 +566,14 @@ export function CustomerChatModal({
               role="status"
               className="self-start bg-surface border border-border text-secondary-text rounded-md px-3.5 py-2 text-body-sm"
             >
-              Seva Setu AI is thinking…
+              {t.chatThinking}
             </div>
+          )}
+
+          {spokenCap && !spokenCap.stt && (
+            <p className="text-[11px] text-warning font-body">
+              {t.sttUnsupportedPrefix} {spokenCap.label}.
+            </p>
           )}
 
           {errorMessage && (
@@ -537,7 +598,7 @@ export function CustomerChatModal({
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface border border-border text-dark-text font-label text-label-sm hover:bg-surface-subtle shrink-0 cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Retry
+                  {t.retry}
                 </button>
               )}
             </div>
@@ -572,8 +633,8 @@ export function CustomerChatModal({
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isSending}
-            placeholder="Type your message… (Enter to send, Shift+Enter for newline)"
-            aria-label="Chat message input"
+            placeholder={t.chatPlaceholder}
+            aria-label={t.chatPlaceholder}
             className="flex-1 resize-none px-3.5 py-2 rounded bg-background border border-border text-dark-text placeholder:text-secondary-text font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none disabled:opacity-60"
           />
 

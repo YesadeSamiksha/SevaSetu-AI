@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { getInitials } from "@/lib/api/auth";
+import { getInitials, type AuthUser } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
 import type {
   BackendTicketStatus,
@@ -27,10 +27,12 @@ import {
   fetchEmployeeTickets,
   markEmployeeNotificationRead,
   sendEmployeeReply,
+  updateEmployeeProfile,
   updateEmployeeTicketStatus,
   type EmployeeAiContextResponse,
   type EmployeeAuditLog,
   type EmployeeDashboardSummary,
+  type EmployeeProfileUpdatePayload,
 } from "@/lib/api/employee";
 import { clearAuthToken } from "@/lib/auth-storage";
 import { EmployeeSummaryCards } from "@/components/employee/EmployeeSummaryCards";
@@ -40,6 +42,7 @@ import {
 } from "@/components/employee/EmployeeTicketQueue";
 import { EmployeeRecentActivity } from "@/components/employee/EmployeeRecentActivity";
 import { EmployeeAiCopilotPanel } from "@/components/employee/EmployeeAiCopilotPanel";
+import { EmployeeProfileModal } from "@/components/employee/EmployeeProfileModal";
 import type { NotificationItem, SidebarNavItem } from "@/types/dashboard";
 
 function mapEmployeeNotification(n: CustomerNotification): NotificationItem {
@@ -65,25 +68,19 @@ function mapEmployeeNotification(n: CustomerNotification): NotificationItem {
 export default function EmployeeDashboardPage() {
   return (
     <AuthGuard requiredRole="employee">
-      {(authUser) => (
-        <EmployeeDashboardContent
-          user={{
-            initials: getInitials(authUser.full_name),
-            name: authUser.full_name,
-            roleLabel: "Support Specialist",
-          }}
-        />
-      )}
+      {(authUser) => <EmployeeDashboardContent initialProfile={authUser} />}
     </AuthGuard>
   );
 }
 
 function EmployeeDashboardContent({
-  user,
+  initialProfile,
 }: {
-  user: { initials: string; name: string; roleLabel: string };
+  initialProfile: AuthUser;
 }) {
   const router = useRouter();
+  const [profile, setProfile] = useState<AuthUser>(initialProfile);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [activeNavId, setActiveNavId] = useState("assigned");
   const [summary, setSummary] = useState<EmployeeDashboardSummary | null>(null);
   const [tickets, setTickets] = useState<CustomerTicket[]>([]);
@@ -347,6 +344,26 @@ function EmployeeDashboardContent({
     [handleAuthOrError]
   );
 
+  const handleSaveProfile = async (
+    payload: EmployeeProfileUpdatePayload
+  ): Promise<string | null> => {
+    try {
+      const updated = await updateEmployeeProfile(payload);
+      setProfile((prev) => ({ ...prev, ...updated }));
+      return null;
+    } catch (err) {
+      return (
+        handleAuthOrError(err, "Unable to update employee profile.") ?? null
+      );
+    }
+  };
+
+  const dashboardUser = {
+    initials: getInitials(profile.full_name),
+    name: profile.full_name,
+    roleLabel: "Support Specialist",
+  };
+
   const handleGenerateAiSuggestion = async (ticketId: string) => {
     setIsGeneratingAi(true);
     setActionError(null);
@@ -374,7 +391,8 @@ function EmployeeDashboardContent({
         if (id === "pending") setActiveTab("pending");
         if (id === "resolved") setActiveTab("resolved");
       }}
-      user={user}
+      user={dashboardUser}
+      onOpenProfile={() => setProfileModalOpen(true)}
       notifications={notifications}
       notificationsLoading={notificationsLoading}
       notificationsError={notificationsError}
@@ -439,6 +457,15 @@ function EmployeeDashboardContent({
           onSendReply={handleSendReply}
         />
       </div>
+
+      {profileModalOpen && (
+        <EmployeeProfileModal
+          open={profileModalOpen}
+          profile={profile}
+          onClose={() => setProfileModalOpen(false)}
+          onSave={handleSaveProfile}
+        />
+      )}
     </DashboardShell>
   );
 }

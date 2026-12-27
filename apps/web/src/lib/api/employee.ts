@@ -1,3 +1,4 @@
+import type { AuthUser } from "@/lib/api/auth";
 import { ApiError, apiRequest } from "@/lib/api/client";
 import type {
   BackendTicketPriority,
@@ -196,4 +197,26 @@ export async function markEmployeeNotificationRead(
     `/api/v1/employee/notifications/${encodeURIComponent(notificationId)}/read`,
     { method: "PATCH" }
   );
+}
+
+export interface EmployeeProfileUpdatePayload {
+  full_name?: string;
+  preferred_language?: string;
+  department?: string;
+  skills?: string[];
+  qualifications?: string[];
+  experience_years?: number;
+  languages?: string[];
+  language_proficiency?: Record<string, string>;
+  is_available?: boolean;
+  max_capacity?: number;
+}
+
+export async function updateEmployeeProfile(
+  payload: EmployeeProfileUpdatePayload
+): Promise<AuthUser> {
+  return employeeRequest<AuthUser>("/api/v1/employee/profile", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
 }

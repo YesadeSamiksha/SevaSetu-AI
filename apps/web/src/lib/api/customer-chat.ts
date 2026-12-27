@@ -17,6 +17,7 @@ export interface CustomerAiChatRequestBody {
   message: string;
   ticket_id?: string;
   preferred_language: string;
+  spoken_language?: string;
 }
 
 export interface CustomerAiChatApiResponse {
