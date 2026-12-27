@@ -1,0 +1,411 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Customer Portal — Seva Setu AI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#3157D5',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#2646B3',
+        'on-primary-hover': '#FFFFFF',
+        'primary-container': '#EFEFFF',
+        'on-primary-container': '#172033',
+        'accent': '#0F9D85',
+        'on-accent': '#00201A',
+        'accent-text': '#006B5A',
+        'accent-container': '#E6F7F4',
+        'on-accent-container': '#00382E',
+        'background': '#F8FAFC',
+        'on-background': '#172033',
+        'surface': '#FFFFFF',
+        'on-surface': '#172033',
+        'surface-subtle': '#F1F5F9',
+        'on-surface-subtle': '#172033',
+        'dark-text': '#172033',
+        'secondary-text': '#64748B',
+        'border': '#E5EAF1',
+        'border-strong': '#CBD5E1',
+        'success': '#006B5A',
+        'on-success': '#FFFFFF',
+        'success-container': '#E6F7F4',
+        'on-success-container': '#00382E',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#410002',
+        'info': '#3157D5',
+        'on-info': '#FFFFFF',
+        'info-container': '#EFEFFF',
+        'on-info-container': '#002682',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body antialiased min-h-[1024px] flex" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebar-backdrop" hidden class="fixed inset-0 z-30 bg-dark-text/30 lg:hidden"></div>
+
+  <!-- Sidebar Navigation -->
+  <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-40 w-60 bg-surface border-r border-border flex flex-col justify-between min-h-[1024px] -translate-x-full lg:translate-x-0 lg:static transition-transform duration-surface-enter" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="flex flex-col gap-6 p-4">
+      <div class="flex items-center justify-between px-2 pt-1">
+        <a href="../landing-page/LandingPage.html" class="flex items-center gap-2.5">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#EFEFFF"></rect>
+            <path d="M7 20C7 14.477 11.477 10 17 10H20" stroke="#3157D5" stroke-width="2.5" stroke-linecap="round"></path>
+            <path d="M25 12C25 17.523 20.523 22 15 22H12" stroke="#3157D5" stroke-width="2.5" stroke-linecap="round"></path>
+            <circle cx="16" cy="16" r="3" fill="#0F9D85"></circle>
+          </svg>
+          <span class="font-headline text-headline-sm text-dark-text" data-design-text-token="headline-sm">Seva Setu AI</span>
+        </a>
+        <button id="sidebar-close" type="button" aria-label="Close navigation" class="lg:hidden p-1 rounded text-secondary-text hover:text-dark-text">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <nav class="flex flex-col gap-1" aria-label="Customer Portal">
+        <a href="#" class="flex items-center gap-3 px-3 py-2 rounded bg-primary-container text-primary font-label text-label-lg" aria-current="page">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">home</span>
+          <span data-design-text-token="label-lg">Home</span>
+        </a>
+        <a href="#complaints" class="flex items-center justify-between px-3 py-2 rounded text-secondary-text hover:bg-surface-subtle hover:text-dark-text font-body text-body-md transition-colors duration-state-change">
+          <span class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="body-md">My Complaints</span>
+          </span>
+          <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-primary-container text-on-primary-container font-label text-label-sm tabular-nums" data-design-text-token="label-sm">3</span>
+        </a>
+        <a href="#ai-chat" class="flex items-center gap-3 px-3 py-2 rounded text-secondary-text hover:bg-surface-subtle hover:text-dark-text font-body text-body-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chat_bubble</span>
+          <span data-design-text-token="body-md">AI Support Chat</span>
+        </a>
+        <a href="#shortcuts" class="flex items-center gap-3 px-3 py-2 rounded text-secondary-text hover:bg-surface-subtle hover:text-dark-text font-body text-body-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">package_2</span>
+          <span data-design-text-token="body-md">Orders &amp; Billing</span>
+        </a>
+        <a href="#" class="flex items-center gap-3 px-3 py-2 rounded text-secondary-text hover:bg-surface-subtle hover:text-dark-text font-body text-body-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">help</span>
+          <span data-design-text-token="body-md">Help Center</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="p-4 border-t border-border flex flex-col gap-3">
+      <div class="flex items-center gap-3 px-2">
+        <div class="w-8 h-8 rounded-full bg-primary-container text-primary flex items-center justify-center font-label text-label-md shrink-0" data-design-text-token="label-md">AM</div>
+        <div class="min-w-0">
+          <p class="font-label text-label-md text-dark-text truncate" data-design-text-token="label-md">Aarav Mehta</p>
+          <p class="font-body text-body-sm text-secondary-text truncate" data-design-text-token="body-sm">Customer Account</p>
+        </div>
+      </div>
+      <a href="../login/Login.html" class="flex items-center gap-2 px-3 py-1.5 rounded text-secondary-text hover:text-dark-text hover:bg-surface-subtle font-body text-body-sm">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
+        <span data-design-text-token="body-sm">Sign out</span>
+      </a>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 min-w-0 flex flex-col min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Top Header -->
+    <header class="sticky top-0 z-20 bg-surface border-b border-border px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <button id="sidebar-open" type="button" aria-label="Open navigation" class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded border border-border bg-surface text-dark-text hover:bg-surface-subtle">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+        </button>
+        <span class="font-headline text-headline-sm text-dark-text" data-design-text-token="headline-sm">Customer Portal</span>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+        <!-- Language Selector -->
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-border bg-background min-w-0 max-w-[150px] sm:max-w-none">
+          <span class="material-symbols-outlined text-[18px] text-secondary-text shrink-0" aria-hidden="true">translate</span>
+          <span class="sr-only">Language</span>
+          <select aria-label="Select language" class="bg-transparent border-0 p-0 pr-5 font-body text-body-sm text-dark-text focus:ring-0 truncate">
+            <option value="en" selected>English</option>
+            <option value="hi">हिन्दी (Hindi)</option>
+            <option value="ta">தமிழ் (Tamil)</option>
+            <option value="bn">বাংলা (Bengali)</option>
+          </select>
+        </label>
+
+        <!-- Notification Area -->
+        <div class="relative">
+          <button id="notif-toggle" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Notifications" class="relative inline-flex items-center justify-center w-9 h-9 rounded bg-surface text-secondary-text border border-border hover:text-dark-text hover:bg-surface-subtle">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">notifications</span>
+            <span data-component-id="badge-dot" data-component-type="badge" data-component-variant="dot" class="absolute top-2 right-2 w-2 h-2 rounded-full bg-accent" aria-hidden="true"></span>
+          </button>
+
+          <div id="notif-popover" hidden class="absolute right-0 mt-2 w-80 bg-surface border border-border rounded-md shadow-md p-4 flex flex-col gap-3 z-30">
+            <div class="flex items-center justify-between border-b border-border pb-2">
+              <span class="font-title text-title-md text-dark-text" data-design-text-token="title-md">Notifications</span>
+              <span class="font-label text-label-sm text-accent-text" data-design-text-token="label-sm">2 new</span>
+            </div>
+            <div class="flex flex-col gap-2.5">
+              <div class="text-left">
+                <p class="font-body text-body-sm text-dark-text" data-design-text-token="body-sm">Refund of $42.00 approved for ticket #SS-4812.</p>
+                <span class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">15 minutes ago</span>
+              </div>
+              <div class="text-left pt-2 border-t border-border">
+                <p class="font-body text-body-sm text-dark-text" data-design-text-token="body-sm">Agent Priya replied to #SS-4821.</p>
+                <span class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">1 hour ago</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto flex flex-col gap-6">
+      <!-- Welcome Header -->
+      <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 class="font-headline text-headline-md text-dark-text" data-design-text-token="headline-md">Welcome back, Aarav</h1>
+          <p class="font-body text-body-md text-secondary-text mt-1" data-design-text-token="body-md">
+            Get instant answers from our multilingual AI assistant or track your active support requests.
+          </p>
+        </div>
+      </section>
+
+      <!-- Prominent AI Support Chat Entry -->
+      <section id="ai-chat" class="bg-surface border border-border rounded-md p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div class="flex flex-col gap-2 max-w-xl">
+          <div class="inline-flex items-center gap-2 self-start px-2.5 py-0.5 rounded-full bg-accent-container text-on-accent-container">
+            <span class="w-1.5 h-1.5 rounded-full bg-accent" aria-hidden="true"></span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">24/7 Multilingual AI Assistant</span>
+          </div>
+          <h2 class="font-headline text-headline-md text-dark-text" data-design-text-token="headline-md">Need help with an order or complaint?</h2>
+          <p class="font-body text-body-md text-secondary-text" data-design-text-token="body-md">
+            Describe your issue by text or voice in your preferred language. Most billing and delivery questions are resolved in under two minutes.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 shrink-0">
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-primary text-on-primary font-label text-label-lg hover:bg-primary-hover transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chat_bubble</span>
+            <span data-design-text-token="label-lg">Start AI Support Chat</span>
+          </button>
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-surface text-dark-text border border-border font-label text-label-lg hover:bg-surface-subtle transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px] text-accent-text" aria-hidden="true">mic</span>
+            <span data-design-text-token="label-lg">Voice Help</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Order Support Shortcuts -->
+      <section id="shortcuts" class="flex flex-col gap-3">
+        <h2 class="font-headline text-headline-sm text-dark-text" data-design-text-token="headline-sm">Order Support Shortcuts</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+          <a href="#" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-surface border border-border rounded-md p-4 flex flex-col gap-2 hover:border-primary transition-colors duration-state-change">
+            <div class="flex items-center justify-between">
+              <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">local_shipping</span>
+              <span class="material-symbols-outlined text-[18px] text-secondary-text" aria-hidden="true">arrow_forward</span>
+            </div>
+            <h3 class="font-title text-title-md text-dark-text" data-design-text-token="title-md">Track Delivery</h3>
+            <p class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">Check live status for active orders</p>
+          </a>
+
+          <a href="#" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-surface border border-border rounded-md p-4 flex flex-col gap-2 hover:border-primary transition-colors duration-state-change">
+            <div class="flex items-center justify-between">
+              <span class="material-symbols-outlined text-[20px] text-accent-text" aria-hidden="true">payments</span>
+              <span class="material-symbols-outlined text-[18px] text-secondary-text" aria-hidden="true">arrow_forward</span>
+            </div>
+            <h3 class="font-title text-title-md text-dark-text" data-design-text-token="title-md">Request Refund</h3>
+            <p class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">Return items or dispute charges</p>
+          </a>
+
+          <a href="#" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-surface border border-border rounded-md p-4 flex flex-col gap-2 hover:border-primary transition-colors duration-state-change">
+            <div class="flex items-center justify-between">
+              <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">receipt</span>
+              <span class="material-symbols-outlined text-[18px] text-secondary-text" aria-hidden="true">arrow_forward</span>
+            </div>
+            <h3 class="font-title text-title-md text-dark-text" data-design-text-token="title-md">Download Invoice</h3>
+            <p class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">Get tax receipts and billing PDFs</p>
+          </a>
+
+          <a href="#" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-surface border border-border rounded-md p-4 flex flex-col gap-2 hover:border-primary transition-colors duration-state-change">
+            <div class="flex items-center justify-between">
+              <span class="material-symbols-outlined text-[20px] text-accent-text" aria-hidden="true">report_problem</span>
+              <span class="material-symbols-outlined text-[18px] text-secondary-text" aria-hidden="true">arrow_forward</span>
+            </div>
+            <h3 class="font-title text-title-md text-dark-text" data-design-text-token="title-md">Report an Issue</h3>
+            <p class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">File a new product or service complaint</p>
+          </a>
+        </div>
+      </section>
+
+      <!-- Recent Complaints -->
+      <section id="complaints" class="flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-4">
+          <h2 class="font-headline text-headline-sm text-dark-text" data-design-text-token="headline-sm">Recent Complaints</h2>
+          <a href="#" class="font-label text-label-md text-primary hover:text-primary-hover" data-design-text-token="label-md">View all requests</a>
+        </div>
+
+        <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="w-full bg-surface border border-border rounded-md overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-background border-b border-border">
+                  <th scope="col" class="px-4 py-3 font-label text-label-md text-secondary-text" data-design-text-token="label-md">Request ID</th>
+                  <th scope="col" class="px-4 py-3 font-label text-label-md text-secondary-text" data-design-text-token="label-md">Complaint Summary</th>
+                  <th scope="col" class="px-4 py-3 font-label text-label-md text-secondary-text" data-design-text-token="label-md">Order</th>
+                  <th scope="col" class="px-4 py-3 font-label text-label-md text-secondary-text" data-design-text-token="label-md">Status</th>
+                  <th scope="col" class="px-4 py-3 font-label text-label-md text-secondary-text text-right" data-design-text-token="label-md">Last Updated</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border">
+                <tr class="hover:bg-background transition-colors duration-state-change">
+                  <td class="px-4 py-3.5 font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">#SS-4821</td>
+                  <td class="px-4 py-3.5 font-label text-label-lg text-dark-text" data-design-text-token="label-lg">Duplicate charge on monthly subscription invoice</td>
+                  <td class="px-4 py-3.5 font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">ORD-9102</td>
+                  <td class="px-4 py-3.5">
+                    <span data-component-id="badge-info" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container font-label text-label-sm">
+                      <span class="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+                      <span data-design-text-token="label-sm">In Progress</span>
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-sm text-secondary-text text-right tabular-nums" data-design-text-token="body-sm">18 mins ago</td>
+                </tr>
+
+                <tr class="hover:bg-background transition-colors duration-state-change">
+                  <td class="px-4 py-3.5 font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">#SS-4812</td>
+                  <td class="px-4 py-3.5 font-label text-label-lg text-dark-text" data-design-text-token="label-lg">Damaged packaging on express courier delivery</td>
+                  <td class="px-4 py-3.5 font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">ORD-8944</td>
+                  <td class="px-4 py-3.5">
+                    <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                      <span class="w-1.5 h-1.5 rounded-full bg-accent" aria-hidden="true"></span>
+                      <span data-design-text-token="label-sm">Resolved</span>
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-sm text-secondary-text text-right tabular-nums" data-design-text-token="body-sm">Yesterday</td>
+                </tr>
+
+                <tr class="hover:bg-background transition-colors duration-state-change">
+                  <td class="px-4 py-3.5 font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">#SS-4798</td>
+                  <td class="px-4 py-3.5 font-label text-label-lg text-dark-text" data-design-text-token="label-lg">Update GST billing address on corporate account</td>
+                  <td class="px-4 py-3.5 font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">ORD-8710</td>
+                  <td class="px-4 py-3.5">
+                    <span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                      <span class="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true"></span>
+                      <span data-design-text-token="label-sm">Pending</span>
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-sm text-secondary-text text-right tabular-nums" data-design-text-token="body-sm">Dec 22, 2026</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const openBtn = document.getElementById('sidebar-open');
+      const closeBtn = document.getElementById('sidebar-close');
+      const sidebar = document.getElementById('app-sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      const notifBtn = document.getElementById('notif-toggle');
+      const notifPop = document.getElementById('notif-popover');
+
+      function setSidebar(open) {
+        if (!sidebar || !backdrop) return;
+        if (open) {
+          sidebar.classList.remove('-translate-x-full');
+          backdrop.removeAttribute('hidden');
+        } else {
+          sidebar.classList.add('-translate-x-full');
+          backdrop.setAttribute('hidden', '');
+        }
+      }
+
+      if (openBtn) openBtn.addEventListener('click', function () { setSidebar(true); });
+      if (closeBtn) closeBtn.addEventListener('click', function () { setSidebar(false); });
+      if (backdrop) backdrop.addEventListener('click', function () { setSidebar(false); });
+
+      if (notifBtn && notifPop) {
+        notifBtn.addEventListener('click', function () {
+          if (notifPop.hasAttribute('hidden')) notifPop.removeAttribute('hidden');
+          else notifPop.setAttribute('hidden', '');
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

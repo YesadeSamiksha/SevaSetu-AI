@@ -1,0 +1,452 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Employee Workspace — Seva Setu AI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#3157D5',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#2646B3',
+        'on-primary-hover': '#FFFFFF',
+        'primary-container': '#EFEFFF',
+        'on-primary-container': '#172033',
+        'accent': '#0F9D85',
+        'on-accent': '#00201A',
+        'accent-text': '#006B5A',
+        'accent-container': '#E6F7F4',
+        'on-accent-container': '#00382E',
+        'background': '#F8FAFC',
+        'on-background': '#172033',
+        'surface': '#FFFFFF',
+        'on-surface': '#172033',
+        'surface-subtle': '#F1F5F9',
+        'on-surface-subtle': '#172033',
+        'dark-text': '#172033',
+        'secondary-text': '#64748B',
+        'border': '#E5EAF1',
+        'border-strong': '#CBD5E1',
+        'success': '#006B5A',
+        'on-success': '#FFFFFF',
+        'success-container': '#E6F7F4',
+        'on-success-container': '#00382E',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#410002',
+        'info': '#3157D5',
+        'on-info': '#FFFFFF',
+        'info-container': '#EFEFFF',
+        'on-info-container': '#002682',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body antialiased min-h-[1024px] flex" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div id="sidebar-backdrop" hidden class="fixed inset-0 z-30 bg-dark-text/30 lg:hidden"></div>
+
+  <!-- Sidebar Navigation -->
+  <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-40 w-60 bg-surface border-r border-border flex flex-col justify-between min-h-[1024px] -translate-x-full lg:translate-x-0 lg:static transition-transform duration-surface-enter" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="flex flex-col gap-6 p-4">
+      <div class="flex items-center justify-between px-2 pt-1">
+        <a href="../landing-page/LandingPage.html" class="flex items-center gap-2.5">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#EFEFFF"></rect>
+            <path d="M7 20C7 14.477 11.477 10 17 10H20" stroke="#3157D5" stroke-width="2.5" stroke-linecap="round"></path>
+            <path d="M25 12C25 17.523 20.523 22 15 22H12" stroke="#3157D5" stroke-width="2.5" stroke-linecap="round"></path>
+            <circle cx="16" cy="16" r="3" fill="#0F9D85"></circle>
+          </svg>
+          <span class="font-headline text-headline-sm text-dark-text" data-design-text-token="headline-sm">Seva Setu AI</span>
+        </a>
+        <button id="sidebar-close" type="button" aria-label="Close navigation" class="lg:hidden p-1 rounded text-secondary-text hover:text-dark-text">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <nav class="flex flex-col gap-1" aria-label="Employee Workspace">
+        <a href="#" class="flex items-center justify-between px-3 py-2 rounded bg-primary-container text-primary font-label text-label-lg" aria-current="page">
+          <span class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inbox</span>
+            <span data-design-text-token="label-lg">Assigned Tickets</span>
+          </span>
+          <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-primary-container text-on-primary-container font-label text-label-sm tabular-nums" data-design-text-token="label-sm">14</span>
+        </a>
+        <a href="#queue" class="flex items-center justify-between px-3 py-2 rounded text-secondary-text hover:bg-surface-subtle hover:text-dark-text font-body text-body-md transition-colors duration-state-change">
+          <span class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">schedule</span>
+            <span data-design-text-token="body-md">Pending Queue</span>
+          </span>
+          <span class="font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">9</span>
+        </a>
+        <a href="#queue" class="flex items-center justify-between px-3 py-2 rounded text-secondary-text hover:bg-surface-subtle hover:text-dark-text font-body text-body-md transition-colors duration-state-change">
+          <span class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">task_alt</span>
+            <span data-design-text-token="body-md">Resolved Today</span>
+          </span>
+          <span class="font-mono text-mono-sm text-accent-text tabular-nums" data-design-text-token="mono-sm">23</span>
+        </a>
+        <a href="#ai-panel" class="flex items-center gap-3 px-3 py-2 rounded text-secondary-text hover:bg-surface-subtle hover:text-dark-text font-body text-body-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">auto_awesome</span>
+          <span data-design-text-token="body-md">AI Copilot</span>
+        </a>
+        <a href="#activity" class="flex items-center gap-3 px-3 py-2 rounded text-secondary-text hover:bg-surface-subtle hover:text-dark-text font-body text-body-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">history</span>
+          <span data-design-text-token="body-md">Recent Activity</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="p-4 border-t border-border flex flex-col gap-3">
+      <div class="flex items-center gap-3 px-2">
+        <div class="w-8 h-8 rounded-full bg-accent-container text-accent-text flex items-center justify-center font-label text-label-md shrink-0" data-design-text-token="label-md">PS</div>
+        <div class="min-w-0">
+          <p class="font-label text-label-md text-dark-text truncate" data-design-text-token="label-md">Priya Sharma</p>
+          <p class="font-body text-body-sm text-secondary-text truncate" data-design-text-token="body-sm">Senior Support Specialist</p>
+        </div>
+      </div>
+      <a href="../login/Login.html" class="flex items-center gap-2 px-3 py-1.5 rounded text-secondary-text hover:text-dark-text hover:bg-surface-subtle font-body text-body-sm">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
+        <span data-design-text-token="body-sm">Sign out</span>
+      </a>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 min-w-0 flex flex-col min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Top Header -->
+    <header class="sticky top-0 z-20 bg-surface border-b border-border px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <button id="sidebar-open" type="button" aria-label="Open navigation" class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded border border-border bg-surface text-dark-text hover:bg-surface-subtle">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+        </button>
+        <h1 class="font-headline text-headline-sm text-dark-text" data-design-text-token="headline-sm">Employee Workspace</h1>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+          <span class="w-1.5 h-1.5 rounded-full bg-accent" aria-hidden="true"></span>
+          <span data-design-text-token="label-sm">Online • Billing &amp; Logistics</span>
+        </span>
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Notifications" class="inline-flex items-center justify-center w-9 h-9 rounded bg-surface text-secondary-text border border-border hover:text-dark-text hover:bg-surface-subtle">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">notifications</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto flex flex-col gap-6">
+      <!-- Pending & Resolved Summary Row -->
+      <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="bg-surface border border-border rounded-md p-4 flex items-center justify-between">
+          <div>
+            <p class="font-label text-label-md text-secondary-text" data-design-text-token="label-md">Pending Tickets</p>
+            <p class="font-headline text-headline-md text-dark-text tabular-nums mt-1" data-design-text-token="headline-md">14</p>
+          </div>
+          <span class="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm" data-design-text-token="label-sm">3 Urgent SLA</span>
+        </div>
+
+        <div class="bg-surface border border-border rounded-md p-4 flex items-center justify-between">
+          <div>
+            <p class="font-label text-label-md text-secondary-text" data-design-text-token="label-md">Resolved Today</p>
+            <p class="font-headline text-headline-md text-dark-text tabular-nums mt-1" data-design-text-token="headline-md">23</p>
+          </div>
+          <span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">16 AI-Assisted</span>
+        </div>
+
+        <div class="bg-surface border border-border rounded-md p-4 flex items-center justify-between">
+          <div>
+            <p class="font-label text-label-md text-secondary-text" data-design-text-token="label-md">Next SLA Deadline</p>
+            <p class="font-mono text-headline-md text-error tabular-nums mt-1" data-design-text-token="headline-md">00:18:42</p>
+          </div>
+          <span class="font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">#SS-4821</span>
+        </div>
+      </section>
+
+      <!-- Main Split: Assigned Tickets Table + AI Summary & Suggested Resolution -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <!-- Assigned Tickets Queue -->
+        <section id="queue" class="xl:col-span-7 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-headline text-headline-sm text-dark-text" data-design-text-token="headline-sm">Assigned Tickets</h2>
+            <div class="inline-flex rounded border border-border bg-surface p-0.5">
+              <button type="button" class="px-3 py-1 rounded-sm bg-primary-container text-primary font-label text-label-md" data-design-text-token="label-md">Pending (14)</button>
+              <button type="button" class="px-3 py-1 rounded-sm text-secondary-text hover:text-dark-text font-label text-label-md" data-design-text-token="label-md">Resolved (23)</button>
+            </div>
+          </div>
+
+          <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="w-full bg-surface border border-border rounded-md overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-background border-b border-border">
+                    <th scope="col" class="px-4 py-3 font-label text-label-md text-secondary-text" data-design-text-token="label-md">Ticket</th>
+                    <th scope="col" class="px-4 py-3 font-label text-label-md text-secondary-text" data-design-text-token="label-md">Priority</th>
+                    <th scope="col" class="px-4 py-3 font-label text-label-md text-secondary-text" data-design-text-token="label-md">SLA Timer</th>
+                    <th scope="col" class="px-4 py-3 font-label text-label-md text-secondary-text" data-design-text-token="label-md">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border">
+                  <tr class="bg-primary-container/25">
+                    <td class="px-4 py-3.5">
+                      <div class="flex items-center gap-2">
+                        <span class="font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">#SS-4821</span>
+                        <span class="font-label text-label-lg text-dark-text" data-design-text-token="label-lg">Duplicate invoice charge</span>
+                      </div>
+                      <p class="font-body text-body-sm text-secondary-text mt-0.5" data-design-text-token="body-sm">Aarav Mehta • Hindi → English</p>
+                    </td>
+                    <td class="px-4 py-3.5">
+                      <span data-component-id="badge-error" data-component-type="badge" data-component-variant="error" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-sm" data-design-text-token="label-sm">Urgent</span>
+                    </td>
+                    <td class="px-4 py-3.5 font-mono text-mono-sm text-error tabular-nums" data-design-text-token="mono-sm">00:18:42</td>
+                    <td class="px-4 py-3.5">
+                      <span data-component-id="badge-info" data-component-type="badge" data-component-variant="status" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container font-label text-label-sm" data-design-text-token="label-sm">In Progress</span>
+                    </td>
+                  </tr>
+
+                  <tr class="hover:bg-background transition-colors duration-state-change">
+                    <td class="px-4 py-3.5">
+                      <div class="flex items-center gap-2">
+                        <span class="font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">#SS-4818</span>
+                        <span class="font-label text-label-lg text-dark-text" data-design-text-token="label-lg">Delayed courier customs clearance</span>
+                      </div>
+                      <p class="font-body text-body-sm text-secondary-text mt-0.5" data-design-text-token="body-sm">Kavita Nair • English</p>
+                    </td>
+                    <td class="px-4 py-3.5">
+                      <span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm" data-design-text-token="label-sm">High</span>
+                    </td>
+                    <td class="px-4 py-3.5 font-mono text-mono-sm text-dark-text tabular-nums" data-design-text-token="mono-sm">01:45:10</td>
+                    <td class="px-4 py-3.5">
+                      <span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm" data-design-text-token="label-sm">Pending</span>
+                    </td>
+                  </tr>
+
+                  <tr class="hover:bg-background transition-colors duration-state-change">
+                    <td class="px-4 py-3.5">
+                      <div class="flex items-center gap-2">
+                        <span class="font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">#SS-4815</span>
+                        <span class="font-label text-label-lg text-dark-text" data-design-text-token="label-lg">Workspace SSO certificate renewal</span>
+                      </div>
+                      <p class="font-body text-body-sm text-secondary-text mt-0.5" data-design-text-token="body-sm">Rohan Kapoor • English</p>
+                    </td>
+                    <td class="px-4 py-3.5">
+                      <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-subtle text-dark-text font-label text-label-sm" data-design-text-token="label-sm">Normal</span>
+                    </td>
+                    <td class="px-4 py-3.5 font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">04:12:00</td>
+                    <td class="px-4 py-3.5">
+                      <span data-component-id="badge-info" data-component-type="badge" data-component-variant="status" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container font-label text-label-sm" data-design-text-token="label-sm">In Progress</span>
+                    </td>
+                  </tr>
+
+                  <tr class="hover:bg-background transition-colors duration-state-change">
+                    <td class="px-4 py-3.5">
+                      <div class="flex items-center gap-2">
+                        <span class="font-mono text-mono-sm text-secondary-text tabular-nums" data-design-text-token="mono-sm">#SS-4809</span>
+                        <span class="font-label text-label-lg text-dark-text" data-design-text-token="label-lg">GST invoice format correction</span>
+                      </div>
+                      <p class="font-body text-body-sm text-secondary-text mt-0.5" data-design-text-token="body-sm">Meera Iyer • Tamil → English</p>
+                    </td>
+                    <td class="px-4 py-3.5">
+                      <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-subtle text-dark-text font-label text-label-sm" data-design-text-token="label-sm">Normal</span>
+                    </td>
+                    <td class="px-4 py-3.5 font-mono text-mono-sm text-accent-text tabular-nums" data-design-text-token="mono-sm">Met</td>
+                    <td class="px-4 py-3.5">
+                      <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Resolved</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Recent Activity -->
+          <section id="activity" class="bg-surface border border-border rounded-md p-5 flex flex-col gap-4">
+            <h3 class="font-title text-title-md text-dark-text" data-design-text-token="title-md">Recent Activity</h3>
+            <ul class="flex flex-col gap-3 divide-y divide-border">
+              <li class="flex items-start justify-between gap-3 pt-1">
+                <div class="flex items-start gap-2.5">
+                  <span class="material-symbols-outlined text-[18px] text-accent-text mt-0.5" aria-hidden="true">check_circle</span>
+                  <div>
+                    <p class="font-body text-body-sm text-dark-text" data-design-text-token="body-sm">Ticket <span class="font-mono text-mono-sm">#SS-4809</span> resolved using AI-drafted GST template.</p>
+                    <span class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">By Priya Sharma</span>
+                  </div>
+                </div>
+                <span class="font-body text-body-sm text-secondary-text shrink-0 tabular-nums" data-design-text-token="body-sm">12m ago</span>
+              </li>
+              <li class="flex items-start justify-between gap-3 pt-3">
+                <div class="flex items-start gap-2.5">
+                  <span class="material-symbols-outlined text-[18px] text-primary mt-0.5" aria-hidden="true">alt_route</span>
+                  <div>
+                    <p class="font-body text-body-sm text-dark-text" data-design-text-token="body-sm">AI triage escalated <span class="font-mono text-mono-sm">#SS-4821</span> to Urgent SLA queue.</p>
+                    <span class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">Automated Rule #4</span>
+                  </div>
+                </div>
+                <span class="font-body text-body-sm text-secondary-text shrink-0 tabular-nums" data-design-text-token="body-sm">24m ago</span>
+              </li>
+            </ul>
+          </section>
+        </section>
+
+        <!-- Right Column: AI Summary & Suggested Resolution Panels -->
+        <aside id="ai-panel" class="xl:col-span-5 flex flex-col gap-4">
+          <!-- AI-Generated Complaint Summary Panel -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="outlined" class="bg-surface border border-border rounded-md p-5 flex flex-col gap-3">
+            <header class="flex items-center justify-between gap-2 pb-3 border-b border-border">
+              <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-[20px] text-accent-text" aria-hidden="true">auto_awesome</span>
+                <h3 class="font-title text-title-md text-dark-text" data-design-text-token="title-md">AI Complaint Summary</h3>
+              </div>
+              <span class="font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">#SS-4821</span>
+            </header>
+
+            <div class="grid grid-cols-2 gap-3 bg-background border border-border rounded p-3">
+              <div>
+                <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Customer</span>
+                <p class="font-label text-label-md text-dark-text" data-design-text-token="label-md">Aarav Mehta</p>
+              </div>
+              <div>
+                <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Detected Language</span>
+                <p class="font-label text-label-md text-dark-text" data-design-text-token="label-md">Hindi (Translated)</p>
+              </div>
+              <div>
+                <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Order Reference</span>
+                <p class="font-mono text-mono-sm text-dark-text tabular-nums" data-design-text-token="mono-sm">ORD-9102</p>
+              </div>
+              <div>
+                <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Category</span>
+                <p class="font-label text-label-md text-dark-text" data-design-text-token="label-md">Billing Dispute</p>
+              </div>
+            </div>
+
+            <p class="font-body text-body-md text-dark-text text-pretty" data-design-text-token="body-md">
+              Customer reports two identical charges of $42.00 on Dec 25 for monthly plan renewal. Payment gateway logs confirm duplicate authorization ID #TX-7741.
+            </p>
+          </article>
+
+          <!-- Suggested Resolution Panel -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface border border-border rounded-md p-5 flex flex-col gap-4">
+            <header class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="font-title text-title-md text-dark-text" data-design-text-token="title-md">Suggested Resolution</h3>
+                <p class="font-body text-body-sm text-secondary-text" data-design-text-token="body-sm">Policy #B-12 • Duplicate Charge Refund</p>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full bg-accent-container text-on-accent-container font-label text-label-sm tabular-nums" data-design-text-token="label-sm">96% Match</span>
+            </header>
+
+            <div class="bg-background border border-border rounded p-3.5 flex flex-col gap-2">
+              <span class="font-label text-label-sm text-secondary-text" data-design-text-token="label-sm">Draft Reply (Auto-translated to Hindi)</span>
+              <p class="font-body text-body-sm text-dark-text" data-design-text-token="body-sm">
+                “Hi Aarav, we confirmed the duplicate charge of $42.00 on order ORD-9102. We have initiated an immediate refund to your original payment method, which will reflect within 2–3 business days.”
+              </p>
+            </div>
+
+            <footer class="pt-3 border-t border-border flex flex-wrap items-center justify-end gap-2">
+              <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="px-3.5 py-2 rounded bg-surface text-dark-text border border-border font-label text-label-lg hover:bg-surface-subtle transition-colors duration-state-change">
+                <span data-design-text-token="label-lg">Edit Draft</span>
+              </button>
+              <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="px-4 py-2 rounded bg-primary text-on-primary font-label text-label-lg hover:bg-primary-hover transition-colors duration-state-change">
+                <span data-design-text-token="label-lg">Apply AI Resolution</span>
+              </button>
+            </footer>
+          </article>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const openBtn = document.getElementById('sidebar-open');
+      const closeBtn = document.getElementById('sidebar-close');
+      const sidebar = document.getElementById('app-sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+
+      function setSidebar(open) {
+        if (!sidebar || !backdrop) return;
+        if (open) {
+          sidebar.classList.remove('-translate-x-full');
+          backdrop.removeAttribute('hidden');
+        } else {
+          sidebar.classList.add('-translate-x-full');
+          backdrop.setAttribute('hidden', '');
+        }
+      }
+
+      if (openBtn) openBtn.addEventListener('click', function () { setSidebar(true); });
+      if (closeBtn) closeBtn.addEventListener('click', function () { setSidebar(false); });
+      if (backdrop) backdrop.addEventListener('click', function () { setSidebar(false); });
+    })();
+  </script>
+
+
+</body></html>
