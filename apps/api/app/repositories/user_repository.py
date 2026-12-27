@@ -1,4 +1,6 @@
-from pymongo import ReturnDocument
+import re
+
+from pymongo import ASCENDING, ReturnDocument
 from pymongo.asynchronous.collection import AsyncCollection
 
 from app.db.serialization import serialize_document, to_object_id, utc_now
@@ -67,3 +69,49 @@ class UserRepository:
         return [
             UserPublic.model_validate(serialize_document(doc)) for doc in docs
         ]
+
+    @staticmethod
+    def _build_user_filter(
+        role: UserRole | None = None,
+        search: str | None = None,
+        is_active: bool | None = None,
+    ) -> dict[str, object]:
+        query: dict[str, object] = {}
+        if role is not None:
+            query["role"] = role.value
+        if is_active is not None:
+            query["is_active"] = is_active
+        if search and search.strip():
+            escaped = re.escape(search.strip())
+            regex = {"$regex": escaped, "$options": "i"}
+            query["$or"] = [{"full_name": regex}, {"email": regex}]
+        return query
+
+    async def search_users(
+        self,
+        role: UserRole | None = None,
+        search: str | None = None,
+        is_active: bool | None = None,
+        skip: int = 0,
+        limit: int = 20,
+    ) -> list[UserPublic]:
+        query = self._build_user_filter(role=role, search=search, is_active=is_active)
+        cursor = (
+            self._collection.find(query)
+            .sort("full_name", ASCENDING)
+            .skip(skip)
+            .limit(limit)
+        )
+        docs = await cursor.to_list(length=limit)
+        return [
+            UserPublic.model_validate(serialize_document(doc)) for doc in docs
+        ]
+
+    async def count_users(
+        self,
+        role: UserRole | None = None,
+        search: str | None = None,
+        is_active: bool | None = None,
+    ) -> int:
+        query = self._build_user_filter(role=role, search=search, is_active=is_active)
+        return int(await self._collection.count_documents(query))

@@ -13,6 +13,13 @@ class Settings(BaseSettings):
     jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
+    sarvam_api_key: str = ""
+    sarvam_base_url: str = "https://api.sarvam.ai"
+    sarvam_chat_model: str = "sarvam-105b"
+    sarvam_stt_model: str = "saaras:v4"
+    sarvam_tts_model: str = "bulbul:v4-flash"
+    sarvam_translation_model: str = "mayura:v1"
+    sarvam_timeout_seconds: float = 20.0
 
     model_config = SettingsConfigDict(
         env_file=".env",

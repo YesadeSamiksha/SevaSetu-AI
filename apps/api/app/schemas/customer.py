@@ -53,10 +53,29 @@ class CustomerAiChatRequest(BaseModel):
 
 
 class CustomerAiChatResponse(BaseModel):
-    """Placeholder response confirming message persistence without AI fabrication."""
+    """Structured AI chat response persisting both customer and AI turns."""
 
-    status: str = "placeholder"
-    ai_integrated: bool = False
+    status: str = "completed"
+    ai_integrated: bool = True
     ticket_id: str
     persisted_message: MessageDocument
-    placeholder_reply: str
+    ai_message: MessageDocument
+    reply_text: str
+    language: str
+    model: str
+
+
+class VoiceTranscribeResponse(BaseModel):
+    """Speech-to-text transcription response."""
+
+    transcript: str
+    detected_language: str | None = None
+    model: str
+
+
+class VoiceSpeakRequest(BaseModel):
+    """Text-to-speech synthesis request."""
+
+    text: str = Field(..., min_length=1, max_length=1500)
+    language_code: str = Field(default="en", min_length=2, max_length=16)
+    speaker: str = Field(default="shubh", min_length=1, max_length=64)

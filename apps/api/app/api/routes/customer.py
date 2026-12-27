@@ -1,9 +1,14 @@
 import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from pymongo.errors import DuplicateKeyError
 
+from app.api.dependencies.ai import (
+    get_chat_service,
+    get_speech_service,
+    get_translation_service,
+)
 from app.api.dependencies.auth import (
     get_user_repository,
     require_customer,
@@ -30,7 +35,15 @@ from app.schemas.customer import (
     CustomerProfileUpdate,
     CustomerTicketCreateRequest,
     CustomerTicketListResponse,
+    VoiceSpeakRequest,
+    VoiceTranscribeResponse,
 )
+from app.services.ai.chat import ChatService
+from app.services.ai.exceptions import SarvamServiceError
+from app.services.ai.prompts import CUSTOMER_SUPPORT_SYSTEM_PROMPT
+from app.services.ai.schemas import ChatMessageInput
+from app.services.ai.speech import SpeechService
+from app.services.ai.translation import TranslationService
 
 router = APIRouter(prefix="/api/v1/customer", tags=["Customer"])
 
@@ -278,8 +291,10 @@ async def customer_ai_chat_intake(
     current_user: UserPublic = Depends(require_customer),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
     message_repo: MessageRepository = Depends(get_message_repository),
+    chat_service: ChatService = Depends(get_chat_service),
+    translation_service: TranslationService = Depends(get_translation_service),
 ) -> CustomerAiChatResponse:
-    """Persist an incoming customer message and return a placeholder until Sarvam AI is integrated."""
+    """Persist customer message, generate Sarvam 105B reply, translate if needed, and persist AI reply."""
     language = (
         payload.preferred_language or current_user.preferred_language
     ).strip()
@@ -300,7 +315,19 @@ async def customer_ai_chat_intake(
             ticket_repo=ticket_repo,
         )
 
-    persisted = await message_repo.create(
+    prior_messages = await message_repo.list_by_ticket(ticket.id, limit=20)
+    history = [
+        ChatMessageInput(
+            role="assistant" if m.sender_role == SenderRole.AI else "user",
+            content=m.original_text,
+        )
+        for m in prior_messages[-9:]
+    ]
+    history.append(
+        ChatMessageInput(role="user", content=payload.message.strip())
+    )
+
+    persisted_customer = await message_repo.create(
         MessageCreate(
             ticket_id=ticket.id,
             sender_role=SenderRole.CUSTOMER,
@@ -311,13 +338,98 @@ async def customer_ai_chat_intake(
         )
     )
 
-    return CustomerAiChatResponse(
-        status="placeholder",
-        ai_integrated=False,
-        ticket_id=ticket.id,
-        persisted_message=persisted,
-        placeholder_reply=(
-            "Your message has been recorded. Automated AI responses will be "
-            "enabled once the Sarvam AI engine is integrated in a later milestone."
-        ),
+    try:
+        chat_result = await chat_service.generate_reply(
+            system_prompt=CUSTOMER_SUPPORT_SYSTEM_PROMPT,
+            history=history,
+        )
+        reply_text = chat_result.content
+        translated_text: str | None = None
+
+        if language.lower() not in {"en", "en-in"}:
+            translation = await translation_service.translate(
+                text=chat_result.content,
+                target_language=language,
+                source_language="en",
+            )
+            translated_text = translation.translated_text
+            reply_text = translation.translated_text
+    except SarvamServiceError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.message,
+        ) from exc
+
+    persisted_ai = await message_repo.create(
+        MessageCreate(
+            ticket_id=ticket.id,
+            sender_role=SenderRole.AI,
+            sender_id=None,
+            original_text=chat_result.content,
+            translated_text=translated_text,
+            language=language,
+            channel=MessageChannel.CHAT,
+        )
     )
+
+    return CustomerAiChatResponse(
+        status="completed",
+        ai_integrated=True,
+        ticket_id=ticket.id,
+        persisted_message=persisted_customer,
+        ai_message=persisted_ai,
+        reply_text=reply_text,
+        language=language,
+        model=chat_result.model,
+    )
+
+
+@router.post("/voice/transcribe", response_model=VoiceTranscribeResponse)
+async def transcribe_customer_voice(
+    file: UploadFile = File(...),
+    language_code: str | None = Form(default=None),
+    _: UserPublic = Depends(require_customer),
+    speech_service: SpeechService = Depends(get_speech_service),
+) -> VoiceTranscribeResponse:
+    """Transcribe uploaded customer audio via Sarvam Saaras v4."""
+    audio_bytes = await file.read()
+    try:
+        result = await speech_service.transcribe(
+            audio_bytes=audio_bytes,
+            filename=file.filename or "audio.wav",
+            content_type=file.content_type,
+            language_code=language_code,
+        )
+    except SarvamServiceError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.message,
+        ) from exc
+
+    return VoiceTranscribeResponse(
+        transcript=result.transcript,
+        detected_language=result.detected_language,
+        model=result.model,
+    )
+
+
+@router.post("/voice/speak")
+async def synthesize_customer_voice(
+    payload: VoiceSpeakRequest,
+    _: UserPublic = Depends(require_customer),
+    speech_service: SpeechService = Depends(get_speech_service),
+) -> Response:
+    """Synthesize customer response audio via Sarvam Bulbul v4 Flash."""
+    try:
+        result = await speech_service.speak(
+            text=payload.text,
+            language_code=payload.language_code,
+            speaker=payload.speaker,
+        )
+    except SarvamServiceError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.message,
+        ) from exc
+
+    return Response(content=result.audio_bytes, media_type=result.content_type)

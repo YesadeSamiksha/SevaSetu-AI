@@ -74,5 +74,23 @@ async def ensure_indexes(database: AsyncDatabase) -> list[str]:
     ]
     created.extend(await database["audit_logs"].create_indexes(audit_indexes))
 
-    logger.info("Ensured %d MongoDB indexes across 5 collections.", len(created))
+    internal_notes_indexes = [
+        IndexModel(
+            [("ticket_id", ASCENDING), ("created_at", DESCENDING)],
+            name="idx_internal_notes_ticket_created",
+        )
+    ]
+    created.extend(
+        await database["internal_notes"].create_indexes(internal_notes_indexes)
+    )
+
+    sla_indexes = [
+        IndexModel(
+            [("priority", ASCENDING), ("is_active", ASCENDING)],
+            name="idx_sla_policies_priority_active",
+        )
+    ]
+    created.extend(await database["sla_policies"].create_indexes(sla_indexes))
+
+    logger.info("Ensured %d MongoDB indexes across 7 collections.", len(created))
     return created

@@ -1,3 +1,7 @@
+import re
+from datetime import datetime
+from typing import Any, Literal
+
 from pymongo import DESCENDING, ReturnDocument
 from pymongo.asynchronous.collection import AsyncCollection
 
@@ -5,6 +9,7 @@ from app.db.serialization import serialize_document, to_object_id, utc_now
 from app.models.ticket import (
     TicketCreate,
     TicketDocument,
+    TicketPriority,
     TicketStatus,
     TicketUpdate,
 )
@@ -50,10 +55,308 @@ class TicketRepository:
         serialized = serialize_document(doc)
         return TicketDocument.model_validate(serialized) if serialized else None
 
+    @staticmethod
+    def _build_admin_filter(
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        assigned_employee_id: str | None = None,
+        customer_id: str | None = None,
+        ticket_code: str | None = None,
+    ) -> dict[str, object]:
+        query: dict[str, object] = {}
+        if status is not None:
+            query["status"] = status.value
+        if priority is not None:
+            query["priority"] = priority.value
+        if category and category.strip():
+            query["category"] = category.strip()
+        if assigned_employee_id and assigned_employee_id.strip():
+            query["assigned_employee_id"] = assigned_employee_id.strip()
+        if customer_id and customer_id.strip():
+            query["customer_id"] = customer_id.strip()
+        if ticket_code and ticket_code.strip():
+            query["ticket_code"] = {
+                "$regex": re.escape(ticket_code.strip()),
+                "$options": "i",
+            }
+        return query
+
+    async def list_all(
+        self,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        assigned_employee_id: str | None = None,
+        customer_id: str | None = None,
+        ticket_code: str | None = None,
+        skip: int = 0,
+        limit: int = 20,
+    ) -> list[TicketDocument]:
+        query = self._build_admin_filter(
+            status=status,
+            priority=priority,
+            category=category,
+            assigned_employee_id=assigned_employee_id,
+            customer_id=customer_id,
+            ticket_code=ticket_code,
+        )
+        cursor = (
+            self._collection.find(query)
+            .sort("created_at", DESCENDING)
+            .skip(skip)
+            .limit(limit)
+        )
+        docs = await cursor.to_list(length=limit)
+        return [
+            TicketDocument.model_validate(serialize_document(doc))
+            for doc in docs
+        ]
+
+    async def count_all(
+        self,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        assigned_employee_id: str | None = None,
+        customer_id: str | None = None,
+        ticket_code: str | None = None,
+    ) -> int:
+        query = self._build_admin_filter(
+            status=status,
+            priority=priority,
+            category=category,
+            assigned_employee_id=assigned_employee_id,
+            customer_id=customer_id,
+            ticket_code=ticket_code,
+        )
+        return int(await self._collection.count_documents(query))
+
+    async def unassign(self, ticket_id: str) -> TicketDocument | None:
+        try:
+            oid = to_object_id(ticket_id)
+        except ValueError:
+            return None
+        doc = await self._collection.find_one_and_update(
+            {"_id": oid},
+            {"$set": {"assigned_employee_id": None, "status": TicketStatus.OPEN.value, "updated_at": utc_now()}},
+            return_document=ReturnDocument.AFTER,
+        )
+        serialized = serialize_document(doc)
+        return TicketDocument.model_validate(serialized) if serialized else None
+
+    async def get_trends_aggregation(
+        self,
+        granularity: Literal["daily", "weekly"],
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        match_stage: dict[str, Any] = {}
+        if start_date is not None or end_date is not None:
+            created_range: dict[str, datetime] = {}
+            if start_date is not None:
+                created_range["$gte"] = start_date
+            if end_date is not None:
+                created_range["$lte"] = end_date
+            match_stage["created_at"] = created_range
+
+        date_format = "%Y-%m-%d" if granularity == "daily" else "%Y-W%V"
+        pipeline: list[dict[str, Any]] = []
+        if match_stage:
+            pipeline.append({"$match": match_stage})
+        pipeline.extend(
+            [
+                {
+                    "$group": {
+                        "_id": {
+                            "$dateToString": {
+                                "format": date_format,
+                                "date": "$created_at",
+                            }
+                        },
+                        "count": {"$sum": 1},
+                    }
+                },
+                {"$sort": {"_id": 1}},
+            ]
+        )
+        cursor = await self._collection.aggregate(pipeline)
+        rows = await cursor.to_list(length=365)
+        return [{"period": r["_id"], "count": int(r["count"])} for r in rows]
+
+    async def get_category_aggregation(self) -> list[dict[str, Any]]:
+        pipeline: list[dict[str, Any]] = [
+            {
+                "$group": {
+                    "_id": {"$ifNull": ["$category", "uncategorized"]},
+                    "count": {"$sum": 1},
+                }
+            },
+            {"$sort": {"count": -1}},
+        ]
+        cursor = await self._collection.aggregate(pipeline)
+        rows = await cursor.to_list(length=100)
+        return [
+            {
+                "category": (r["_id"] or "uncategorized"),
+                "count": int(r["count"]),
+            }
+            for r in rows
+        ]
+
     async def get_by_code(self, ticket_code: str) -> TicketDocument | None:
         doc = await self._collection.find_one({"ticket_code": ticket_code})
         serialized = serialize_document(doc)
         return TicketDocument.model_validate(serialized) if serialized else None
+
+    @staticmethod
+    def _build_admin_filter(
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        assigned_employee_id: str | None = None,
+        customer_id: str | None = None,
+        ticket_code: str | None = None,
+    ) -> dict[str, object]:
+        query: dict[str, object] = {}
+        if status is not None:
+            query["status"] = status.value
+        if priority is not None:
+            query["priority"] = priority.value
+        if category and category.strip():
+            query["category"] = category.strip()
+        if assigned_employee_id and assigned_employee_id.strip():
+            query["assigned_employee_id"] = assigned_employee_id.strip()
+        if customer_id and customer_id.strip():
+            query["customer_id"] = customer_id.strip()
+        if ticket_code and ticket_code.strip():
+            query["ticket_code"] = {
+                "$regex": re.escape(ticket_code.strip()),
+                "$options": "i",
+            }
+        return query
+
+    async def list_all(
+        self,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        assigned_employee_id: str | None = None,
+        customer_id: str | None = None,
+        ticket_code: str | None = None,
+        skip: int = 0,
+        limit: int = 20,
+    ) -> list[TicketDocument]:
+        query = self._build_admin_filter(
+            status=status,
+            priority=priority,
+            category=category,
+            assigned_employee_id=assigned_employee_id,
+            customer_id=customer_id,
+            ticket_code=ticket_code,
+        )
+        cursor = (
+            self._collection.find(query)
+            .sort("created_at", DESCENDING)
+            .skip(skip)
+            .limit(limit)
+        )
+        docs = await cursor.to_list(length=limit)
+        return [
+            TicketDocument.model_validate(serialize_document(doc))
+            for doc in docs
+        ]
+
+    async def count_all(
+        self,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        assigned_employee_id: str | None = None,
+        customer_id: str | None = None,
+        ticket_code: str | None = None,
+    ) -> int:
+        query = self._build_admin_filter(
+            status=status,
+            priority=priority,
+            category=category,
+            assigned_employee_id=assigned_employee_id,
+            customer_id=customer_id,
+            ticket_code=ticket_code,
+        )
+        return int(await self._collection.count_documents(query))
+
+    async def unassign(self, ticket_id: str) -> TicketDocument | None:
+        try:
+            oid = to_object_id(ticket_id)
+        except ValueError:
+            return None
+        doc = await self._collection.find_one_and_update(
+            {"_id": oid},
+            {"$set": {"assigned_employee_id": None, "status": TicketStatus.OPEN.value, "updated_at": utc_now()}},
+            return_document=ReturnDocument.AFTER,
+        )
+        serialized = serialize_document(doc)
+        return TicketDocument.model_validate(serialized) if serialized else None
+
+    async def get_trends_aggregation(
+        self,
+        granularity: Literal["daily", "weekly"],
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        match_stage: dict[str, Any] = {}
+        if start_date is not None or end_date is not None:
+            created_range: dict[str, datetime] = {}
+            if start_date is not None:
+                created_range["$gte"] = start_date
+            if end_date is not None:
+                created_range["$lte"] = end_date
+            match_stage["created_at"] = created_range
+
+        date_format = "%Y-%m-%d" if granularity == "daily" else "%Y-W%V"
+        pipeline: list[dict[str, Any]] = []
+        if match_stage:
+            pipeline.append({"$match": match_stage})
+        pipeline.extend(
+            [
+                {
+                    "$group": {
+                        "_id": {
+                            "$dateToString": {
+                                "format": date_format,
+                                "date": "$created_at",
+                            }
+                        },
+                        "count": {"$sum": 1},
+                    }
+                },
+                {"$sort": {"_id": 1}},
+            ]
+        )
+        cursor = await self._collection.aggregate(pipeline)
+        rows = await cursor.to_list(length=365)
+        return [{"period": r["_id"], "count": int(r["count"])} for r in rows]
+
+    async def get_category_aggregation(self) -> list[dict[str, Any]]:
+        pipeline: list[dict[str, Any]] = [
+            {
+                "$group": {
+                    "_id": {"$ifNull": ["$category", "uncategorized"]},
+                    "count": {"$sum": 1},
+                }
+            },
+            {"$sort": {"count": -1}},
+        ]
+        cursor = await self._collection.aggregate(pipeline)
+        rows = await cursor.to_list(length=100)
+        return [
+            {
+                "category": (r["_id"] or "uncategorized"),
+                "count": int(r["count"]),
+            }
+            for r in rows
+        ]
 
     async def list_by_customer(
         self,
@@ -89,14 +392,19 @@ class TicketRepository:
         self,
         employee_id: str,
         status: TicketStatus | None = None,
-        limit: int = 50,
+        priority: TicketPriority | None = None,
+        skip: int = 0,
+        limit: int = 20,
     ) -> list[TicketDocument]:
-        query: dict[str, str] = {"assigned_employee_id": employee_id}
+        query: dict[str, object] = {"assigned_employee_id": employee_id}
         if status is not None:
             query["status"] = status.value
+        if priority is not None:
+            query["priority"] = priority.value
         cursor = (
             self._collection.find(query)
             .sort("created_at", DESCENDING)
+            .skip(skip)
             .limit(limit)
         )
         docs = await cursor.to_list(length=limit)
@@ -104,6 +412,19 @@ class TicketRepository:
             TicketDocument.model_validate(serialize_document(doc))
             for doc in docs
         ]
+
+    async def count_by_employee(
+        self,
+        employee_id: str,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+    ) -> int:
+        query: dict[str, object] = {"assigned_employee_id": employee_id}
+        if status is not None:
+            query["status"] = status.value
+        if priority is not None:
+            query["priority"] = priority.value
+        return int(await self._collection.count_documents(query))
 
     async def update(
         self, ticket_id: str, payload: TicketUpdate
@@ -123,3 +444,152 @@ class TicketRepository:
         )
         serialized = serialize_document(doc)
         return TicketDocument.model_validate(serialized) if serialized else None
+
+    @staticmethod
+    def _build_admin_filter(
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        assigned_employee_id: str | None = None,
+        customer_id: str | None = None,
+        ticket_code: str | None = None,
+    ) -> dict[str, object]:
+        query: dict[str, object] = {}
+        if status is not None:
+            query["status"] = status.value
+        if priority is not None:
+            query["priority"] = priority.value
+        if category and category.strip():
+            query["category"] = category.strip()
+        if assigned_employee_id and assigned_employee_id.strip():
+            query["assigned_employee_id"] = assigned_employee_id.strip()
+        if customer_id and customer_id.strip():
+            query["customer_id"] = customer_id.strip()
+        if ticket_code and ticket_code.strip():
+            query["ticket_code"] = {
+                "$regex": re.escape(ticket_code.strip()),
+                "$options": "i",
+            }
+        return query
+
+    async def list_all(
+        self,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        assigned_employee_id: str | None = None,
+        customer_id: str | None = None,
+        ticket_code: str | None = None,
+        skip: int = 0,
+        limit: int = 20,
+    ) -> list[TicketDocument]:
+        query = self._build_admin_filter(
+            status=status,
+            priority=priority,
+            category=category,
+            assigned_employee_id=assigned_employee_id,
+            customer_id=customer_id,
+            ticket_code=ticket_code,
+        )
+        cursor = (
+            self._collection.find(query)
+            .sort("created_at", DESCENDING)
+            .skip(skip)
+            .limit(limit)
+        )
+        docs = await cursor.to_list(length=limit)
+        return [
+            TicketDocument.model_validate(serialize_document(doc))
+            for doc in docs
+        ]
+
+    async def count_all(
+        self,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        assigned_employee_id: str | None = None,
+        customer_id: str | None = None,
+        ticket_code: str | None = None,
+    ) -> int:
+        query = self._build_admin_filter(
+            status=status,
+            priority=priority,
+            category=category,
+            assigned_employee_id=assigned_employee_id,
+            customer_id=customer_id,
+            ticket_code=ticket_code,
+        )
+        return int(await self._collection.count_documents(query))
+
+    async def unassign(self, ticket_id: str) -> TicketDocument | None:
+        try:
+            oid = to_object_id(ticket_id)
+        except ValueError:
+            return None
+        doc = await self._collection.find_one_and_update(
+            {"_id": oid},
+            {"$set": {"assigned_employee_id": None, "status": TicketStatus.OPEN.value, "updated_at": utc_now()}},
+            return_document=ReturnDocument.AFTER,
+        )
+        serialized = serialize_document(doc)
+        return TicketDocument.model_validate(serialized) if serialized else None
+
+    async def get_trends_aggregation(
+        self,
+        granularity: Literal["daily", "weekly"],
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        match_stage: dict[str, Any] = {}
+        if start_date is not None or end_date is not None:
+            created_range: dict[str, datetime] = {}
+            if start_date is not None:
+                created_range["$gte"] = start_date
+            if end_date is not None:
+                created_range["$lte"] = end_date
+            match_stage["created_at"] = created_range
+
+        date_format = "%Y-%m-%d" if granularity == "daily" else "%Y-W%V"
+        pipeline: list[dict[str, Any]] = []
+        if match_stage:
+            pipeline.append({"$match": match_stage})
+        pipeline.extend(
+            [
+                {
+                    "$group": {
+                        "_id": {
+                            "$dateToString": {
+                                "format": date_format,
+                                "date": "$created_at",
+                            }
+                        },
+                        "count": {"$sum": 1},
+                    }
+                },
+                {"$sort": {"_id": 1}},
+            ]
+        )
+        cursor = await self._collection.aggregate(pipeline)
+        rows = await cursor.to_list(length=365)
+        return [{"period": r["_id"], "count": int(r["count"])} for r in rows]
+
+    async def get_category_aggregation(self) -> list[dict[str, Any]]:
+        pipeline: list[dict[str, Any]] = [
+            {
+                "$group": {
+                    "_id": {"$ifNull": ["$category", "uncategorized"]},
+                    "count": {"$sum": 1},
+                }
+            },
+            {"$sort": {"count": -1}},
+        ]
+        cursor = await self._collection.aggregate(pipeline)
+        rows = await cursor.to_list(length=100)
+        return [
+            {
+                "category": (r["_id"] or "uncategorized"),
+                "count": int(r["count"]),
+            }
+            for r in rows
+        ]

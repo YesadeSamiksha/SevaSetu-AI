@@ -89,3 +89,81 @@ cd "d:\Samiksha Folder\internship\SevaSetu-AI\apps\api"
   - `POST /api/v1/auth/login`
   - `GET /api/v1/auth/me`
   - `POST /api/v1/auth/logout` (stateless acknowledgement only; does **not** maintain a server-side token revocation blocklist — clients must discard the JWT)
+
+---
+
+## Customer APIs (`app/api/routes/customer.py`)
+
+All routes require `Authorization: Bearer <token>` with role `customer`.
+
+- **Profile:**
+  - `GET /api/v1/customer/profile`
+  - `PATCH /api/v1/customer/profile` (`{"full_name": "Aarav Mehta", "preferred_language": "hi"}`)
+- **Tickets:**
+  - `POST /api/v1/customer/tickets`
+    ```json
+    {
+      "title": "Duplicate invoice charge",
+      "description": "Charged twice on order ORD-9102.",
+      "order_ref": "ORD-9102",
+      "category": "billing",
+      "detected_language": "hi"
+    }
+    ```
+  - `GET /api/v1/customer/tickets?status=open&skip=0&limit=20`
+  - `GET /api/v1/customer/tickets/{ticket_id}`
+- **Messages:**
+  - `GET /api/v1/customer/tickets/{ticket_id}/messages`
+  - `POST /api/v1/customer/tickets/{ticket_id}/messages` (`{"original_text": "...", "language": "hi", "channel": "chat"}`)
+- **Notifications:**
+  - `GET /api/v1/customer/notifications?unread_only=false`
+  - `PATCH /api/v1/customer/notifications/{notification_id}/read`
+- **AI Chat & Voice (Sarvam AI):**
+  - `POST /api/v1/customer/ai-chat` — Persists customer message, generates reply via `sarvam-105b` (`/v2/chat/completions`), translates via `mayura:v1` (`/translate`) when non-English, and persists AI message.
+  - `POST /api/v1/customer/voice/transcribe` — Transcribes audio via `saaras:v4` (`/speech-to-text`).
+  - `POST /api/v1/customer/voice/speak` — Synthesizes WAV audio via `bulbul:v4-flash` (`/text-to-speech`).
+
+---
+
+## Employee APIs (`app/api/routes/employee.py`)
+
+All routes require `Authorization: Bearer <token>` with role `employee` and enforce ticket assignment (`assigned_employee_id == current_user.id`).
+
+- **Profile & Summary:**
+  - `GET /api/v1/employee/profile`
+  - `GET /api/v1/employee/dashboard/summary`
+  - `GET /api/v1/employee/activity?limit=20`
+- **Assigned Ticket Queue & Status:**
+  - `GET /api/v1/employee/tickets?status=in_progress&priority=urgent&skip=0&limit=20`
+  - `GET /api/v1/employee/tickets/{ticket_id}`
+  - `PATCH /api/v1/employee/tickets/{ticket_id}/status` (`{"status": "in_progress"}`) — Validates transitions and records an `audit_logs` entry.
+- **Internal Notes (`internal_notes` collection):**
+  - `POST /api/v1/employee/tickets/{ticket_id}/notes` (`{"note_text": "Verified payment log."}`)
+  - `GET /api/v1/employee/tickets/{ticket_id}/notes` — Stored in a dedicated `internal_notes` collection, isolated from customer-visible `messages`.
+- **AI Copilot Context (Placeholder):**
+  - `GET /api/v1/employee/tickets/{ticket_id}/ai-context` — Returns structured ticket metadata and conversation history (`"ai_integrated": false`).
+
+---
+
+## Admin APIs (`app/api/routes/admin.py`)
+
+All routes require `Authorization: Bearer <token>` with role `admin`.
+
+- **Dashboard & Analytics:**
+  - `GET /api/v1/admin/dashboard/overview` — Ticket status counts, urgent count, and verified AI resolution rate, average resolution time, and SLA compliance (`null` when no resolved tickets exist).
+  - `GET /api/v1/admin/analytics/trends?granularity=daily` (`daily` or `weekly`, optional `start_date`/`end_date`)
+  - `GET /api/v1/admin/analytics/categories` — Counts and percentages grouped by category (`uncategorized` fallback).
+- **Workforce Management:**
+  - `GET /api/v1/admin/employees?search=Priya&is_active=true&skip=0&limit=20`
+  - `PATCH /api/v1/admin/employees/{employee_id}/status` (`{"is_active": false}`) — Blocks self-deactivation and non-employee targets; logs to `audit_logs`.
+- **Ticket Management & Assignment:**
+  - `GET /api/v1/admin/tickets?status=open&priority=urgent&ticket_code=4821&skip=0&limit=20`
+  - `GET /api/v1/admin/tickets/{ticket_id}` — Returns `ticket`, `messages`, and `internal_notes`.
+  - `PATCH /api/v1/admin/tickets/{ticket_id}/assign` (`{"assigned_employee_id": "<id>"}` or `null` to unassign and revert to `open`) — Validates active employee role; logs to `audit_logs`.
+- **SLA Policies (`sla_policies` collection):**
+  - `GET /api/v1/admin/sla/policies`
+  - `POST /api/v1/admin/sla/policies` (`{"priority": "urgent", "first_response_minutes": 15, "resolution_minutes": 120, "is_active": true}`) — Prevents duplicate active policies per priority.
+  - `PATCH /api/v1/admin/sla/policies/{policy_id}`
+- **Audit Logs & AI Context:**
+  - `GET /api/v1/admin/audit-logs?actor_id=&action_type=&ticket_code=&skip=0&limit=20` (read-only)
+  - `GET /api/v1/admin/ai-context` — Structured summary (`"ai_integrated": false`).

@@ -44,3 +44,18 @@ Thumbs.db
 !.vscode/settings.json
 *.tsbuildinfo
 next-env.d.ts
+# Stitch design source files (keep locally, never push)
+stitch-reference/
+stitch-export/
+# Stitch design reference files
+stitch-reference/
+# Stitch exports and design previews
+**/stitch-reference/
+**/stitch-export/
+# Stitch design source files (keep locally, never push)
+stitch-reference/
+stitch-export/
+
+# Stitch exports and design previews
+**/stitch-reference/
+**/stitch-export/

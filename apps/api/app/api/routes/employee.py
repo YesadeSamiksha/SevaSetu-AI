@@ -1,0 +1,357 @@
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from app.api.dependencies.ai import get_chat_service
+from app.api.dependencies.auth import require_employee
+from app.api.dependencies.repositories import (
+    get_audit_repository,
+    get_internal_note_repository,
+    get_message_repository,
+    get_ticket_repository,
+)
+from app.models.audit_log import AuditLogCreate, AuditLogDocument
+from app.models.internal_note import InternalNoteCreate, InternalNoteDocument
+from app.models.ticket import (
+    TicketDocument,
+    TicketPriority,
+    TicketStatus,
+    TicketUpdate,
+)
+from app.models.user import UserPublic
+from app.repositories.audit_repository import AuditRepository
+from app.repositories.internal_note_repository import InternalNoteRepository
+from app.repositories.message_repository import MessageRepository
+from app.repositories.ticket_repository import TicketRepository
+from app.schemas.employee import (
+    EmployeeAiContextResponse,
+    EmployeeDashboardSummaryResponse,
+    EmployeeInternalNoteCreateRequest,
+    EmployeeTicketListResponse,
+    EmployeeTicketStatusUpdateRequest,
+)
+from app.services.ai.chat import ChatService
+from app.services.ai.exceptions import SarvamServiceError
+from app.services.ai.prompts import EMPLOYEE_COPILOT_SYSTEM_PROMPT
+from app.services.ai.schemas import ChatMessageInput, EmployeeCopilotSuggestion
+
+router = APIRouter(prefix="/api/v1/employee", tags=["Employee"])
+
+_ALLOWED_STATUS_TRANSITIONS: dict[TicketStatus, set[TicketStatus]] = {
+    TicketStatus.OPEN: {TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS},
+    TicketStatus.ASSIGNED: {
+        TicketStatus.IN_PROGRESS,
+        TicketStatus.PENDING,
+        TicketStatus.RESOLVED,
+        TicketStatus.CLOSED,
+    },
+    TicketStatus.IN_PROGRESS: {
+        TicketStatus.PENDING,
+        TicketStatus.RESOLVED,
+        TicketStatus.CLOSED,
+    },
+    TicketStatus.PENDING: {
+        TicketStatus.IN_PROGRESS,
+        TicketStatus.RESOLVED,
+        TicketStatus.CLOSED,
+    },
+    TicketStatus.RESOLVED: {TicketStatus.CLOSED, TicketStatus.IN_PROGRESS},
+    TicketStatus.CLOSED: set(),
+}
+
+
+async def _get_assigned_ticket(
+    ticket_id: str,
+    employee_id: str,
+    ticket_repo: TicketRepository,
+) -> TicketDocument:
+    ticket = await ticket_repo.get_by_id(ticket_id)
+    if ticket is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ticket not found.",
+        )
+    if ticket.assigned_employee_id != employee_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not assigned to this ticket.",
+        )
+    return ticket
+
+
+@router.get("/profile", response_model=UserPublic)
+async def get_employee_profile(
+    current_user: UserPublic = Depends(require_employee),
+) -> UserPublic:
+    """Return the authenticated employee's profile."""
+    return current_user
+
+
+@router.get("/tickets", response_model=EmployeeTicketListResponse)
+async def list_assigned_tickets(
+    ticket_status: TicketStatus | None = Query(default=None, alias="status"),
+    priority: TicketPriority | None = Query(default=None),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: UserPublic = Depends(require_employee),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+) -> EmployeeTicketListResponse:
+    """List tickets assigned to the authenticated employee with filtering and pagination."""
+    items = await ticket_repo.list_by_employee(
+        employee_id=current_user.id,
+        status=ticket_status,
+        priority=priority,
+        skip=skip,
+        limit=limit,
+    )
+    total = await ticket_repo.count_by_employee(
+        employee_id=current_user.id,
+        status=ticket_status,
+        priority=priority,
+    )
+    return EmployeeTicketListResponse(
+        items=items,
+        total=total,
+        skip=skip,
+        limit=limit,
+    )
+
+
+@router.get("/tickets/{ticket_id}", response_model=TicketDocument)
+async def get_assigned_ticket(
+    ticket_id: str,
+    current_user: UserPublic = Depends(require_employee),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+) -> TicketDocument:
+    """Retrieve a single ticket assigned to the authenticated employee."""
+    return await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
+
+
+@router.patch("/tickets/{ticket_id}/status", response_model=TicketDocument)
+async def update_ticket_status(
+    ticket_id: str,
+    payload: EmployeeTicketStatusUpdateRequest,
+    current_user: UserPublic = Depends(require_employee),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    audit_repo: AuditRepository = Depends(get_audit_repository),
+) -> TicketDocument:
+    """Transition an assigned ticket's status and record an audit log entry."""
+    ticket = await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
+
+    if payload.status == TicketStatus.OPEN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Employees cannot revert a ticket to 'open'.",
+        )
+
+    allowed = _ALLOWED_STATUS_TRANSITIONS.get(ticket.status, set())
+    if payload.status not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Invalid status transition from '{ticket.status.value}' "
+                f"to '{payload.status.value}'."
+            ),
+        )
+
+    updated = await ticket_repo.update(
+        ticket.id, TicketUpdate(status=payload.status)
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ticket not found.",
+        )
+
+    await audit_repo.create(
+        AuditLogCreate(
+            actor_id=current_user.id,
+            actor_name=current_user.full_name,
+            action_type="ticket_status_updated",
+            ticket_code=ticket.ticket_code,
+            details={
+                "from_status": ticket.status.value,
+                "to_status": payload.status.value,
+            },
+        )
+    )
+    return updated
+
+
+@router.post(
+    "/tickets/{ticket_id}/notes",
+    response_model=InternalNoteDocument,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_internal_note(
+    ticket_id: str,
+    payload: EmployeeInternalNoteCreateRequest,
+    current_user: UserPublic = Depends(require_employee),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    note_repo: InternalNoteRepository = Depends(get_internal_note_repository),
+    audit_repo: AuditRepository = Depends(get_audit_repository),
+) -> InternalNoteDocument:
+    """Create an internal employee-only note on an assigned ticket."""
+    ticket = await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
+    note = await note_repo.create(
+        InternalNoteCreate(
+            ticket_id=ticket.id,
+            author_id=current_user.id,
+            author_name=current_user.full_name,
+            note_text=payload.note_text.strip(),
+        )
+    )
+    await audit_repo.create(
+        AuditLogCreate(
+            actor_id=current_user.id,
+            actor_name=current_user.full_name,
+            action_type="internal_note_added",
+            ticket_code=ticket.ticket_code,
+            details={"note_id": note.id},
+        )
+    )
+    return note
+
+
+@router.get(
+    "/tickets/{ticket_id}/notes",
+    response_model=list[InternalNoteDocument],
+)
+async def list_internal_notes(
+    ticket_id: str,
+    current_user: UserPublic = Depends(require_employee),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    note_repo: InternalNoteRepository = Depends(get_internal_note_repository),
+) -> list[InternalNoteDocument]:
+    """List internal employee-only notes for an assigned ticket."""
+    ticket = await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
+    return await note_repo.list_by_ticket(ticket.id)
+
+
+@router.get(
+    "/dashboard/summary",
+    response_model=EmployeeDashboardSummaryResponse,
+)
+async def get_employee_dashboard_summary(
+    current_user: UserPublic = Depends(require_employee),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+) -> EmployeeDashboardSummaryResponse:
+    """Compute summary metrics from tickets assigned to the authenticated employee."""
+    assigned = await ticket_repo.list_by_employee(
+        employee_id=current_user.id, skip=0, limit=500
+    )
+
+    open_count = sum(
+        1
+        for t in assigned
+        if t.status in {TicketStatus.OPEN, TicketStatus.ASSIGNED}
+    )
+    in_progress_count = sum(
+        1 for t in assigned if t.status == TicketStatus.IN_PROGRESS
+    )
+    pending_count = sum(
+        1 for t in assigned if t.status == TicketStatus.PENDING
+    )
+    resolved_tickets = [
+        t
+        for t in assigned
+        if t.status in {TicketStatus.RESOLVED, TicketStatus.CLOSED}
+    ]
+    urgent_count = sum(
+        1 for t in assigned if t.priority == TicketPriority.URGENT
+    )
+
+    avg_minutes: float | None = None
+    if resolved_tickets:
+        durations = [
+            max(0.0, (t.updated_at - t.created_at).total_seconds() / 60.0)
+            for t in resolved_tickets
+        ]
+        avg_minutes = round(sum(durations) / len(durations), 2)
+
+    return EmployeeDashboardSummaryResponse(
+        total_assigned=len(assigned),
+        open_count=open_count,
+        in_progress_count=in_progress_count,
+        pending_count=pending_count,
+        resolved_count=len(resolved_tickets),
+        urgent_count=urgent_count,
+        avg_resolution_minutes=avg_minutes,
+    )
+
+
+@router.get("/activity", response_model=list[AuditLogDocument])
+async def get_employee_activity(
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: UserPublic = Depends(require_employee),
+    audit_repo: AuditRepository = Depends(get_audit_repository),
+) -> list[AuditLogDocument]:
+    """Return recent audit activity performed by the authenticated employee."""
+    return await audit_repo.list_by_actor(actor_id=current_user.id, limit=limit)
+
+
+@router.get(
+    "/tickets/{ticket_id}/ai-context",
+    response_model=EmployeeAiContextResponse,
+)
+async def get_ticket_ai_context(
+    ticket_id: str,
+    include_suggestions: bool = Query(default=False),
+    current_user: UserPublic = Depends(require_employee),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    message_repo: MessageRepository = Depends(get_message_repository),
+    note_repo: InternalNoteRepository = Depends(get_internal_note_repository),
+    chat_service: ChatService = Depends(get_chat_service),
+) -> EmployeeAiContextResponse:
+    """Return structured ticket + conversation + internal notes context and optional AI suggestions."""
+    ticket = await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
+    conversation = await message_repo.list_by_ticket(ticket.id)
+    notes = await note_repo.list_by_ticket(ticket.id)
+
+    suggestion: EmployeeCopilotSuggestion | None = None
+    if include_suggestions:
+        context_blob = (
+            f"Ticket {ticket.ticket_code} | Category: {ticket.category} | "
+            f"Priority: {ticket.priority.value} | Status: {ticket.status.value}\n"
+            f"Title: {ticket.title}\nDescription: {ticket.description}\n"
+            f"Messages: {[m.original_text for m in conversation[-8:]]}\n"
+            f"Internal Notes: {[n.note_text for n in notes[:5]]}"
+        )
+        try:
+            reply = await chat_service.generate_reply(
+                system_prompt=EMPLOYEE_COPILOT_SYSTEM_PROMPT,
+                history=[ChatMessageInput(role="user", content=context_blob)],
+            )
+            try:
+                parsed = json.loads(reply.content)
+                suggestion = EmployeeCopilotSuggestion(
+                    summary=str(parsed.get("summary") or reply.content),
+                    suggested_response=str(parsed.get("suggested_response") or ""),
+                    suggested_next_actions=list(
+                        parsed.get("suggested_next_actions") or []
+                    ),
+                    model=reply.model,
+                )
+            except (json.JSONDecodeError, TypeError):
+                suggestion = EmployeeCopilotSuggestion(
+                    summary=reply.content,
+                    suggested_response="",
+                    suggested_next_actions=[],
+                    model=reply.model,
+                )
+        except SarvamServiceError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=exc.message,
+            ) from exc
+
+    return EmployeeAiContextResponse(
+        ai_integrated=include_suggestions,
+        ticket=ticket,
+        conversation_history=conversation,
+        internal_notes=notes,
+        existing_ai_summary=ticket.ai_summary,
+        category=ticket.category,
+        priority=ticket.priority,
+        copilot_suggestion=suggestion,
+    )

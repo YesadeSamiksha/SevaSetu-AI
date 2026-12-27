@@ -98,6 +98,8 @@ class FakeAsyncDatabase(dict):
                 "messages": FakeAsyncCollection(),
                 "notifications": FakeAsyncCollection(),
                 "audit_logs": FakeAsyncCollection(),
+                "internal_notes": FakeAsyncCollection(),
+                "sla_policies": FakeAsyncCollection(),
             }
         )
 
@@ -182,7 +184,9 @@ async def test_ensure_indexes_is_idempotent() -> None:
     db = FakeAsyncDatabase()
     first = await ensure_indexes(db)  # type: ignore[arg-type]
     second = await ensure_indexes(db)  # type: ignore[arg-type]
-    assert len(first) == 9
+    assert len(first) == 11
     assert first == second
     assert "idx_users_email_unique" in db["users"].indexes
     assert "idx_tickets_code_unique" in db["tickets"].indexes
+    assert "idx_internal_notes_ticket_created" in db["internal_notes"].indexes
+    assert "idx_sla_policies_priority_active" in db["sla_policies"].indexes
