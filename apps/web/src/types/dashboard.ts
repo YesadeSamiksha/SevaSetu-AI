@@ -45,3 +45,34 @@ export interface ChatMessage {
   text: string;
   timestamp: string;
 }
+
+export type TicketPriority = "Urgent" | "High" | "Normal";
+export type TicketStatus = "In Progress" | "Pending" | "Resolved";
+
+export interface EmployeeTicket {
+  id: string;
+  title: string;
+  customerName: string;
+  languageRoute: string;
+  detectedLanguage: string;
+  orderRef: string;
+  category: string;
+  priority: TicketPriority;
+  slaTimer: string;
+  slaUrgent?: boolean;
+  status: TicketStatus;
+  aiSummary: string;
+  suggestedPolicy: string;
+  matchScore: string;
+  draftLabel: string;
+  draftReply: string;
+}
+
+export interface EmployeeActivityItem {
+  id: string;
+  type: "resolved" | "escalated";
+  ticketId: string;
+  description: string;
+  actor: string;
+  timestamp: string;
+}
