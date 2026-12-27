@@ -28,13 +28,46 @@ class Settings(BaseSettings):
     )
 
     @property
+    def is_production(self) -> bool:
+        """Return True when running in a production environment."""
+        return self.app_env.strip().lower() in {"production", "prod"}
+
+    @property
     def cors_origin_list(self) -> list[str]:
         """Parse comma-separated CORS origins into a clean list."""
         return [
-            origin.strip()
+            origin.strip().rstrip("/")
             for origin in self.cors_origins.split(",")
-            if origin.strip()
+            if origin.strip().rstrip("/")
         ]
+
+
+def validate_runtime_settings() -> None:
+    """Validate CORS and required production settings at startup."""
+    settings = get_settings()
+    origins = settings.cors_origin_list
+    if "*" in origins:
+        raise RuntimeError(
+            "Wildcard '*' is not allowed in CORS_ORIGINS when credentials are enabled."
+        )
+
+    if not settings.is_production:
+        return
+
+    missing: list[str] = []
+    if not settings.mongodb_uri.strip():
+        missing.append("MONGODB_URI")
+    if not settings.mongodb_db_name.strip():
+        missing.append("MONGODB_DB_NAME")
+    if not settings.sarvam_api_key.strip():
+        missing.append("SARVAM_API_KEY")
+    if not origins:
+        missing.append("CORS_ORIGINS")
+
+    if missing:
+        raise RuntimeError(
+            f"Missing required production environment settings: {', '.join(missing)}"
+        )
 
 
 @lru_cache

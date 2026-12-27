@@ -65,7 +65,7 @@ class MongoDBManager:
         if self.client is None:
             return (
                 False,
-                "Database is not connected. Verify MONGODB_URI in apps/api/.env.",
+                "Database is not connected. Verify MONGODB_URI configuration.",
             )
 
         try:

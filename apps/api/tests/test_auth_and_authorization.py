@@ -344,3 +344,51 @@ def test_startup_refuses_missing_or_insecure_production_jwt_secret(
             pass
 
     get_settings.cache_clear()
+
+
+def test_startup_rejects_wildcard_cors_and_missing_production_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "a-strong-production-secret-key-32-chars")
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("CORS_ORIGINS", "*")
+    get_settings.cache_clear()
+    with pytest.raises(RuntimeError, match="Wildcard '\\*' is not allowed"):
+        with TestClient(app):
+            pass
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("CORS_ORIGINS", "https://demo.sevasetu.example")
+    monkeypatch.setenv("MONGODB_URI", "")
+    monkeypatch.setenv("SARVAM_API_KEY", "")
+    get_settings.cache_clear()
+    with pytest.raises(
+        RuntimeError, match="Missing required production environment settings"
+    ):
+        with TestClient(app):
+            pass
+
+    get_settings.cache_clear()
+
+
+def test_health_endpoints_do_not_leak_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-for-unit-tests-32chars")
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:3000")
+    monkeypatch.setenv("MONGODB_URI", "")
+    get_settings.cache_clear()
+
+    with TestClient(app) as client:
+        health_res = client.get("/health")
+        assert health_res.status_code == 200
+        assert health_res.json()["status"] == "ok"
+
+        db_res = client.get("/health/db")
+        assert db_res.status_code == 503
+        body = db_res.json()
+        assert body["connected"] is False
+        assert "mongodb+srv" not in body["detail"].lower()
+
+    get_settings.cache_clear()
