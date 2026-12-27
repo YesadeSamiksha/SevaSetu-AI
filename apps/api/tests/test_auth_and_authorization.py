@@ -132,30 +132,35 @@ def test_register_customer_employee_and_block_admin(auth_client) -> None:
     )
     assert dup.status_code == 409
 
-    # Public admin registration is rejected with 422
-    admin_attempt = client.post(
-        "/api/v1/auth/register",
-        json={
-            "full_name": "Fake Admin",
-            "email": "fakeadmin@example.com",
-            "password": "StrongPassword123",
-            "role": "admin",
-        },
-    )
-    assert admin_attempt.status_code == 422
+    # Public admin and employee registration are rejected with 422
+    for forbidden_role in ("admin", "employee"):
+        attempt = client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": f"Fake {forbidden_role}",
+                "email": f"fake_{forbidden_role}@example.com",
+                "password": "StrongPassword123",
+                "role": forbidden_role,
+            },
+        )
+        assert attempt.status_code == 422
 
 
 def test_login_me_logout_and_invalid_tokens(auth_client) -> None:
-    client, _ = auth_client
+    client, repo = auth_client
 
-    client.post(
-        "/api/v1/auth/register",
-        json={
-            "full_name": "Priya Sharma",
-            "email": "priya@example.com",
-            "password": "EmployeePass123",
-            "role": "employee",
-        },
+    now = utc_now()
+    emp_id = str(ObjectId())
+    repo._users[emp_id] = UserInDB(
+        id=emp_id,
+        full_name="Priya Sharma",
+        email="priya@example.com",
+        password_hash=hash_password("EmployeePass123"),
+        role=UserRole.EMPLOYEE,
+        preferred_language="en",
+        is_active=True,
+        created_at=now,
+        updated_at=now,
     )
 
     # Wrong password -> 401

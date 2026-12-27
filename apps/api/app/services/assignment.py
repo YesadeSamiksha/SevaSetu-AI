@@ -1,6 +1,11 @@
+import asyncio
+import logging
 from dataclasses import dataclass
 
 from app.db.serialization import utc_now
+
+logger = logging.getLogger(__name__)
+_ASSIGNMENT_LOCK = asyncio.Lock()
 from app.models.audit_log import AuditLogCreate
 from app.models.notification import NotificationCreate
 from app.models.ticket import TicketDocument, TicketPriority, TicketStatus, TicketUpdate
@@ -87,67 +92,79 @@ class AssignmentEngine:
         self._audit_repo = audit_repo
         self._weights = weights
 
+    async def _safe_notify(self, payload: NotificationCreate) -> None:
+        try:
+            await self._notification_repo.create(payload)
+        except Exception as exc:
+            logger.warning("assignment_notification_failed reason=%s", type(exc).__name__)
+
     async def auto_assign(self, ticket: TicketDocument) -> TicketDocument:
         """Assign ticket to the highest-scoring eligible employee, or mark unassigned."""
-        if ticket.assigned_employee_id is not None:
-            return ticket
+        async with _ASSIGNMENT_LOCK:
+            current = (
+                await self._ticket_repo.get_by_id(ticket.id)
+                if hasattr(self._ticket_repo, "get_by_id")
+                else ticket
+            ) or ticket
+            if current.assigned_employee_id is not None:
+                return current
 
-        candidates = await self._user_repo.list_by_role(UserRole.EMPLOYEE, limit=100)
-        scored: list[tuple[float, int, UserPublic]] = []
+            candidates = await self._user_repo.list_by_role(UserRole.EMPLOYEE, limit=100)
+            scored: list[tuple[float, int, UserPublic]] = []
 
-        for emp in candidates:
-            active_count = 0
-            for st in _ACTIVE_STATUSES:
-                active_count += await self._ticket_repo.count_all(
-                    assigned_employee_id=emp.id,
-                    status=st,
+            for emp in candidates:
+                active_count = 0
+                for st in _ACTIVE_STATUSES:
+                    active_count += await self._ticket_repo.count_all(
+                        assigned_employee_id=emp.id,
+                        status=st,
+                    )
+                s = score_employee(
+                    employee=emp,
+                    active_count=active_count,
+                    ticket=current,
+                    weights=self._weights,
                 )
-            s = score_employee(
-                employee=emp,
-                active_count=active_count,
-                ticket=ticket,
-                weights=self._weights,
-            )
-            if s is not None:
-                scored.append((s, active_count, emp))
+                if s is not None:
+                    scored.append((s, active_count, emp))
 
-        if not scored:
-            reason = "No eligible active employee available within capacity."
+            if not scored:
+                reason = "No eligible active employee available within capacity."
+                updated = await self._ticket_repo.update(
+                    current.id,
+                    TicketUpdate(
+                        assignment_status="unassigned",
+                        assignment_reason=reason,
+                    ),
+                )
+                return updated or current
+
+            scored.sort(key=lambda item: (-item[0], item[1], item[2].id))
+            best_score, best_load, best_emp = scored[0]
+            reason = (
+                f"Auto-assigned to {best_emp.full_name} (score={best_score}, "
+                f"active_load={best_load}/{best_emp.max_capacity}, "
+                f"category={current.category}, lang={current.detected_language})."
+            )
+            history_entry = {
+                "employee_id": best_emp.id,
+                "employee_name": best_emp.full_name,
+                "reason": reason,
+                "assigned_at": utc_now().isoformat(),
+            }
             updated = await self._ticket_repo.update(
-                ticket.id,
+                current.id,
                 TicketUpdate(
-                    assignment_status="unassigned",
+                    assigned_employee_id=best_emp.id,
+                    status=TicketStatus.ASSIGNED,
+                    assignment_status="assigned",
                     assignment_reason=reason,
+                    assignment_history=[*current.assignment_history, history_entry],
                 ),
             )
-            return updated or ticket
+            final_ticket = updated or current
 
-        scored.sort(key=lambda item: (-item[0], item[1], item[2].id))
-        best_score, best_load, best_emp = scored[0]
-        reason = (
-            f"Auto-assigned to {best_emp.full_name} (score={best_score}, "
-            f"active_load={best_load}/{best_emp.max_capacity}, "
-            f"category={ticket.category}, lang={ticket.detected_language})."
-        )
-        history_entry = {
-            "employee_id": best_emp.id,
-            "employee_name": best_emp.full_name,
-            "reason": reason,
-            "assigned_at": utc_now().isoformat(),
-        }
-        updated = await self._ticket_repo.update(
-            ticket.id,
-            TicketUpdate(
-                assigned_employee_id=best_emp.id,
-                status=TicketStatus.ASSIGNED,
-                assignment_status="assigned",
-                assignment_reason=reason,
-                assignment_history=[*ticket.assignment_history, history_entry],
-            ),
-        )
-        final_ticket = updated or ticket
-
-        await self._notification_repo.create(
+        await self._safe_notify(
             NotificationCreate(
                 user_id=best_emp.id,
                 message=(
@@ -157,7 +174,7 @@ class AssignmentEngine:
                 notification_type="ticket_assigned",
             )
         )
-        await self._notification_repo.create(
+        await self._safe_notify(
             NotificationCreate(
                 user_id=final_ticket.customer_id,
                 message=(

@@ -168,6 +168,18 @@ export function CustomerChatModal({
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isSending, isLoadingHistory]);
 
+  // Release microphone stream if modal closes or unmounts while recording
+  useEffect(() => {
+    return () => {
+      if (
+        mediaRecorderRef.current &&
+        mediaRecorderRef.current.state !== "inactive"
+      ) {
+        mediaRecorderRef.current.stop();
+      }
+    };
+  }, []);
+
   if (!open) return null;
 
   const sendMessage = async (text: string, isRetry = false) => {

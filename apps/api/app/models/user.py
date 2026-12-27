@@ -15,10 +15,9 @@ class UserRole(str, Enum):
 
 
 class PublicRegistrationRole(str, Enum):
-    """Roles permitted during public self-registration (admin excluded)."""
+    """Roles permitted during public self-registration (customer only)."""
 
     CUSTOMER = "customer"
-    EMPLOYEE = "employee"
 
 
 class UserCreate(BaseModel):

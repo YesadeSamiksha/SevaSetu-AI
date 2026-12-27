@@ -40,6 +40,7 @@ class TicketClassification(BaseModel):
     required_skills: list[str] = Field(default_factory=list)
     summary: str = Field(..., min_length=1, max_length=500)
     confidence_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    classification_source: Literal["sarvam", "fallback"] = "sarvam"
 
 
 def _deterministic_fallback(
@@ -74,6 +75,7 @@ def _deterministic_fallback(
         required_skills=[category],
         summary=title.strip()[:240] or "Customer support request",
         confidence_score=0.0,
+        classification_source="fallback",
     )
 
 
@@ -99,7 +101,9 @@ async def classify_complaint(
         if raw.startswith("```"):
             raw = raw.strip("`").removeprefix("json").strip()
         parsed = json.loads(raw)
-        validated = TicketClassification.model_validate(parsed)
+        validated = TicketClassification.model_validate(
+            {**parsed, "classification_source": "sarvam"}
+        )
         if preferred_category and preferred_category != "general":
             # Respect explicit customer-selected category when provided
             return validated.model_copy(

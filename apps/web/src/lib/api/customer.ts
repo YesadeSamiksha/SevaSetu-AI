@@ -36,6 +36,9 @@ export interface CustomerTicket {
   suggested_policy: string | null;
   suggested_reply: string | null;
   confidence_score: number | null;
+  classification_source?: string;
+  assignment_status?: string;
+  assignment_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -6,7 +6,7 @@ from app.api.dependencies.auth import (
     to_public_user,
 )
 from app.core.security import create_access_token, hash_password, verify_password
-from app.models.user import UserCreate, UserPublic
+from app.models.user import PublicRegistrationRole, UserCreate, UserPublic
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import (
     LoginRequest,
@@ -40,7 +40,7 @@ async def register_user(
         full_name=payload.full_name.strip(),
         email=payload.email,
         password_hash=hash_password(payload.password),
-        role=payload.role,
+        role=PublicRegistrationRole.CUSTOMER,
         preferred_language=payload.preferred_language,
     )
     created = await user_repo.create(user_create)

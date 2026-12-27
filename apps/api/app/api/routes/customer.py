@@ -1,3 +1,4 @@
+import logging
 import secrets
 from datetime import timedelta
 
@@ -49,6 +50,16 @@ from app.services.ai.triage import classify_complaint
 from app.services.assignment import AssignmentEngine
 
 router = APIRouter(prefix="/api/v1/customer", tags=["Customer"])
+logger = logging.getLogger(__name__)
+
+
+async def _create_notification_safely(
+    notification_repo: NotificationRepository, payload: NotificationCreate
+) -> None:
+    try:
+        await notification_repo.create(payload)
+    except Exception as exc:
+        logger.warning("customer_notification_failed reason=%s", type(exc).__name__)
 
 
 def _generate_ticket_code() -> str:
@@ -86,6 +97,7 @@ async def _create_ticket_with_unique_code(
     required_skills: list[str] | None = None,
     ai_summary: str | None = None,
     confidence_score: float | None = None,
+    classification_source: str = "manual",
 ) -> TicketDocument:
     sla_deadline = utc_now() + timedelta(hours=24)
     language = (detected_language or customer.preferred_language).strip()
@@ -104,6 +116,7 @@ async def _create_ticket_with_unique_code(
             sla_deadline=sla_deadline,
             ai_summary=ai_summary,
             confidence_score=confidence_score,
+            classification_source=classification_source,
             required_skills=required_skills or [],
         )
         try:
@@ -209,8 +222,10 @@ async def create_customer_ticket(
         required_skills=triage.required_skills,
         ai_summary=triage.summary,
         confidence_score=triage.confidence_score,
+        classification_source=triage.classification_source,
     )
-    await notification_repo.create(
+    await _create_notification_safely(
+        notification_repo,
         NotificationCreate(
             user_id=current_user.id,
             message=(
@@ -218,7 +233,7 @@ async def create_customer_ticket(
                 f"for '{ticket.title}'."
             ),
             notification_type="ticket_created",
-        )
+        ),
     )
     return await _auto_assign_if_supported(
         ticket, user_repo, ticket_repo, notification_repo
@@ -391,8 +406,10 @@ async def customer_ai_chat_intake(
             required_skills=triage.required_skills,
             ai_summary=triage.summary,
             confidence_score=triage.confidence_score,
+            classification_source=triage.classification_source,
         )
-        await notification_repo.create(
+        await _create_notification_safely(
+            notification_repo,
             NotificationCreate(
                 user_id=current_user.id,
                 message=(
@@ -400,7 +417,7 @@ async def customer_ai_chat_intake(
                     "via AI Assistant."
                 ),
                 notification_type="ticket_created",
-            )
+            ),
         )
         ticket = await _auto_assign_if_supported(
             ticket, user_repo, ticket_repo, notification_repo

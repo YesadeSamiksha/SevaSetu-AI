@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import httpx2
@@ -275,6 +276,7 @@ async def test_triage_valid_and_fallback_on_invalid_output() -> None:
     assert res_ok.category == "billing"
     assert res_ok.priority == TicketPriority.URGENT
     assert res_ok.confidence_score == 0.92
+    assert res_ok.classification_source == "sarvam"
 
     bad_client = SarvamClient(
         api_key="sk_test",
@@ -292,6 +294,47 @@ async def test_triage_valid_and_fallback_on_invalid_output() -> None:
     assert res_fb.category == "refund"
     assert res_fb.priority == TicketPriority.HIGH
     assert res_fb.confidence_score == 0.0
+    assert res_fb.classification_source == "fallback"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_assignment_respects_capacity_and_notification_failure() -> None:
+    now = utc_now()
+    emp = _make_user(
+        name="Capacity One",
+        email="cap@example.com",
+        role=UserRole.EMPLOYEE,
+        skills=["billing"],
+        languages=["en"],
+        max_capacity=2,
+    )
+    users = _RepoUsers([emp])
+    tickets = _RepoTickets()
+
+    class _FailingNotifications(_RepoNotifications):
+        async def create(self, payload: NotificationCreate) -> NotificationDocument:
+            raise RuntimeError("Simulated notification failure")
+
+    engine = AssignmentEngine(users, tickets, _FailingNotifications())
+    created = [
+        await tickets.create(
+            TicketCreate(
+                ticket_code=f"SS-90{i}",
+                customer_id=str(ObjectId()),
+                title=f"Concurrent {i}",
+                description="Test",
+                category="billing",
+                sla_deadline=now,
+            )
+        )
+        for i in range(3)
+    ]
+
+    results = await asyncio.gather(*(engine.auto_assign(t) for t in created))
+    assigned_count = sum(1 for r in results if r.assigned_employee_id == emp.id)
+    unassigned_count = sum(1 for r in results if r.assignment_status == "unassigned")
+    assert assigned_count == 2
+    assert unassigned_count == 1
 
 
 @pytest.mark.asyncio
