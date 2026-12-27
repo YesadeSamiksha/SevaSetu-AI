@@ -21,6 +21,8 @@ export interface NotificationItem {
   id: string;
   message: string;
   timestamp: string;
+  notificationType?: string;
+  isRead?: boolean;
 }
 
 export interface DashboardUser {

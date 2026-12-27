@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -22,8 +22,13 @@ import { DashboardShell } from "@/components/layout/DashboardShell";
 import { getInitials } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
 import {
+  fetchCustomerNotifications,
   fetchCustomerTickets,
+  markCustomerNotificationRead,
+  updateCustomerProfile,
   type BackendTicketStatus,
+  type CustomerNotification,
+  type CustomerProfile,
   type CustomerTicket,
 } from "@/lib/api/customer";
 import { clearAuthToken } from "@/lib/auth-storage";
@@ -32,14 +37,12 @@ import { LanguageSelector } from "@/components/ui/LanguageSelector";
 import { CustomerComplaintsTable } from "@/components/customer/CustomerComplaintsTable";
 import { CustomerChatModal } from "@/components/customer/CustomerChatModal";
 import { RaiseComplaintModal } from "@/components/customer/RaiseComplaintModal";
-import {
-  CUSTOMER_LANGUAGES,
-  CUSTOMER_NOTIFICATIONS,
-} from "@/lib/mock-customer-data";
+import { CUSTOMER_LANGUAGES } from "@/lib/mock-customer-data";
 import type {
   ComplaintStatus,
   CustomerComplaint,
   LanguageCode,
+  NotificationItem,
   SidebarNavItem,
 } from "@/types/dashboard";
 
@@ -73,20 +76,24 @@ const shortcuts = [
 export default function CustomerDashboardPage() {
   return (
     <AuthGuard requiredRole="customer">
-      {(authUser) => (
-        <CustomerDashboardContent
-          user={{
-            initials: getInitials(authUser.full_name),
-            name: authUser.full_name,
-            roleLabel: "Customer Account",
-          }}
-        />
-      )}
+      {(authUser) => <CustomerDashboardContent initialProfile={authUser} />}
     </AuthGuard>
   );
 }
 
 const ACTIVE_CHAT_TICKET_KEY = "sevasetu_active_chat_ticket_id";
+const SUPPORTED_LANGUAGES = new Set<LanguageCode>([
+  "en",
+  "hi",
+  "mr",
+  "ta",
+  "bn",
+]);
+
+function normalizeLanguageCode(lang?: string | null): LanguageCode {
+  const base = (lang || "").trim().toLowerCase().split("-")[0] as LanguageCode;
+  return SUPPORTED_LANGUAGES.has(base) ? base : "en";
+}
 const ISO_WITHOUT_TZ_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
 
@@ -136,14 +143,32 @@ function mapTicketToComplaint(ticket: CustomerTicket): CustomerComplaint {
   };
 }
 
+function mapNotificationItem(n: CustomerNotification): NotificationItem {
+  return {
+    id: n.id,
+    message: n.message,
+    timestamp: formatTicketDate(n.created_at),
+    notificationType: n.notification_type,
+    isRead: n.is_read,
+  };
+}
+
 function CustomerDashboardContent({
-  user,
+  initialProfile,
 }: {
-  user: { initials: string; name: string; roleLabel: string };
+  initialProfile: CustomerProfile;
 }) {
   const router = useRouter();
+  const [profile, setProfile] = useState<CustomerProfile>(initialProfile);
   const [activeNavId, setActiveNavId] = useState("home");
-  const [language, setLanguage] = useState<LanguageCode>("en");
+  const [language, setLanguage] = useState<LanguageCode>(() =>
+    normalizeLanguageCode(initialProfile.preferred_language)
+  );
+  const [isSavingLanguage, setIsSavingLanguage] = useState(false);
+  const [languageError, setLanguageError] = useState<string | null>(null);
+  const [failedLanguage, setFailedLanguage] = useState<LanguageCode | null>(
+    null
+  );
   const [complaints, setComplaints] = useState<CustomerComplaint[]>([]);
   const [isLoadingTickets, setIsLoadingTickets] = useState(true);
   const [ticketsError, setTicketsError] = useState<string | null>(null);
@@ -163,6 +188,12 @@ function CustomerDashboardContent({
     id: string;
     ticketCode: string;
   } | null>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
+  const [notificationsError, setNotificationsError] = useState<string | null>(
+    null
+  );
+  const markingNotifIdsRef = useRef<Set<string>>(new Set());
 
   const loadTickets = useCallback(async () => {
     setIsLoadingTickets(true);
@@ -222,6 +253,66 @@ function CustomerDashboardContent({
     };
   }, [router]);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetchCustomerNotifications()
+      .then((items) => {
+        if (cancelled) return;
+        setNotifications(items.map(mapNotificationItem));
+        setNotificationsError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          clearAuthToken();
+          router.replace("/login");
+          return;
+        }
+        setNotificationsError(
+          err instanceof ApiError
+            ? err.message
+            : "Unable to load notifications."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setNotificationsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
+
+  const handleMarkNotificationRead = useCallback(
+    async (notificationId: string) => {
+      if (markingNotifIdsRef.current.has(notificationId)) return;
+      markingNotifIdsRef.current.add(notificationId);
+      setNotificationsError(null);
+      try {
+        const updated = await markCustomerNotificationRead(notificationId);
+        const mapped = mapNotificationItem(updated);
+        setNotifications((prev) =>
+          prev.map((item) => (item.id === notificationId ? mapped : item))
+        );
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearAuthToken();
+          router.replace("/login");
+          return;
+        }
+        setNotificationsError(
+          err instanceof ApiError
+            ? err.message
+            : "Unable to mark notification as read."
+        );
+      } finally {
+        markingNotifIdsRef.current.delete(notificationId);
+      }
+    },
+    [router]
+  );
+
   const handleTicketIdChange = (nextId: string | null) => {
     setActiveTicketId(nextId);
     if (typeof window !== "undefined") {
@@ -234,6 +325,47 @@ function CustomerDashboardContent({
     if (nextId && !complaints.some((item) => item.id === nextId)) {
       void loadTickets();
     }
+  };
+
+  const handleLanguageChange = useCallback(
+    async (nextLanguage: LanguageCode) => {
+      if (isSavingLanguage || nextLanguage === language) return;
+      const previousLanguage = language;
+      setLanguage(nextLanguage);
+      setIsSavingLanguage(true);
+      setLanguageError(null);
+      setFailedLanguage(null);
+
+      try {
+        const updated = await updateCustomerProfile({
+          preferred_language: nextLanguage,
+        });
+        setProfile((prev) => ({ ...prev, ...updated }));
+        setLanguage(normalizeLanguageCode(updated.preferred_language));
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearAuthToken();
+          router.replace("/login");
+          return;
+        }
+        setLanguage(previousLanguage);
+        setFailedLanguage(nextLanguage);
+        setLanguageError(
+          err instanceof ApiError
+            ? err.message
+            : "Unable to save language preference. Please retry."
+        );
+      } finally {
+        setIsSavingLanguage(false);
+      }
+    },
+    [isSavingLanguage, language, router]
+  );
+
+  const dashboardUser = {
+    initials: getInitials(profile.full_name),
+    name: profile.full_name,
+    roleLabel: "Customer Account",
   };
 
   const navItems: SidebarNavItem[] = [
@@ -273,16 +405,45 @@ function CustomerDashboardContent({
       navItems={navItems}
       activeNavId={activeNavId}
       onSelectNav={handleNavSelect}
-      user={user}
-      notifications={CUSTOMER_NOTIFICATIONS}
+      user={dashboardUser}
+      notifications={notifications}
+      notificationsLoading={notificationsLoading}
+      notificationsError={notificationsError}
+      onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
       headerRight={
-        <LanguageSelector
-          value={language}
-          options={CUSTOMER_LANGUAGES}
-          onChange={setLanguage}
-        />
+        <div className="flex items-center gap-2">
+          {isSavingLanguage && (
+            <span className="font-body text-body-sm text-secondary-text hidden sm:inline">
+              Saving…
+            </span>
+          )}
+          <LanguageSelector
+            value={language}
+            options={CUSTOMER_LANGUAGES}
+            onChange={(code) => void handleLanguageChange(code)}
+          />
+        </div>
       }
     >
+      {languageError && (
+        <div
+          role="alert"
+          className="p-3 rounded-md bg-error-container text-on-error-container border border-border flex items-center justify-between gap-3"
+        >
+          <p className="font-body text-body-sm">{languageError}</p>
+          {failedLanguage && (
+            <button
+              type="button"
+              disabled={isSavingLanguage}
+              onClick={() => void handleLanguageChange(failedLanguage)}
+              className="px-2.5 py-1 rounded bg-surface border border-border text-dark-text font-label text-label-sm hover:bg-surface-subtle shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Welcome Header */}
       <section
         id="top"
@@ -290,7 +451,7 @@ function CustomerDashboardContent({
       >
         <div>
           <h1 className="font-headline text-headline-md text-dark-text">
-            Welcome back, {user.name.split(" ")[0]}
+            Welcome back, {dashboardUser.name.split(" ")[0]}
           </h1>
           <p className="font-body text-body-md text-secondary-text mt-1">
             Get instant answers from our multilingual AI assistant or track your
@@ -453,7 +614,7 @@ function CustomerDashboardContent({
           open={chatState.open}
           initialTopic={chatState.topic}
           language={language}
-          onLanguageChange={setLanguage}
+          onLanguageChange={(code) => void handleLanguageChange(code)}
           ticketId={activeTicketId}
           onTicketIdChange={handleTicketIdChange}
           onClose={() => setChatState({ open: false })}

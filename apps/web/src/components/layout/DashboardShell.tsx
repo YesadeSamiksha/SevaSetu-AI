@@ -20,6 +20,9 @@ interface DashboardShellProps {
   onSelectNav?: (id: string) => void;
   user: DashboardUser;
   notifications: NotificationItem[];
+  notificationsLoading?: boolean;
+  notificationsError?: string | null;
+  onMarkNotificationRead?: (notificationId: string) => void;
   headerRight?: ReactNode;
   children: ReactNode;
 }
@@ -31,12 +34,19 @@ export function DashboardShell({
   onSelectNav,
   user,
   notifications,
+  notificationsLoading = false,
+  notificationsError = null,
+  onMarkNotificationRead,
   headerRight,
   children,
 }: DashboardShellProps) {
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+
+  const unreadCount = notifications.some((n) => n.isRead !== undefined)
+    ? notifications.filter((n) => !n.isRead).length
+    : notifications.length;
 
   const handleSignOut = async () => {
     const token = getAuthToken();
@@ -176,7 +186,7 @@ export function DashboardShell({
                 className="relative inline-flex items-center justify-center w-9 h-9 rounded bg-surface text-secondary-text border border-border hover:text-dark-text hover:bg-surface-subtle"
               >
                 <Bell className="h-5 w-5" aria-hidden="true" />
-                {notifications.length > 0 && (
+                {unreadCount > 0 && (
                   <span
                     className="absolute top-2 right-2 w-2 h-2 rounded-full bg-accent"
                     aria-hidden="true"
@@ -191,26 +201,81 @@ export function DashboardShell({
                       Notifications
                     </span>
                     <span className="font-label text-label-sm text-accent-text">
-                      {notifications.length} new
+                      {unreadCount} new
                     </span>
                   </div>
-                  <div className="flex flex-col gap-2.5">
-                    {notifications.map((n, index) => (
-                      <div
-                        key={n.id}
-                        className={
-                          index > 0 ? "text-left pt-2 border-t border-border" : "text-left"
-                        }
-                      >
-                        <p className="font-body text-body-sm text-dark-text">
-                          {n.message}
-                        </p>
-                        <span className="font-body text-body-sm text-secondary-text">
-                          {n.timestamp}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  {notificationsLoading ? (
+                    <p className="font-body text-body-sm text-secondary-text py-2">
+                      Loading notifications…
+                    </p>
+                  ) : notificationsError ? (
+                    <p
+                      role="alert"
+                      className="font-body text-body-sm text-error py-2"
+                    >
+                      {notificationsError}
+                    </p>
+                  ) : notifications.length === 0 ? (
+                    <p className="font-body text-body-sm text-secondary-text py-2">
+                      No notifications yet.
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-2.5 max-h-80 overflow-y-auto">
+                      {notifications.map((n, index) => {
+                        const isUnread = n.isRead === false;
+                        return (
+                          <div
+                            key={n.id}
+                            className={
+                              index > 0
+                                ? "text-left pt-2 border-t border-border"
+                                : "text-left"
+                            }
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-0.5">
+                              {n.notificationType && (
+                                <span className="font-label text-[11px] uppercase tracking-wide text-secondary-text">
+                                  {n.notificationType.replace(/_/g, " ")}
+                                </span>
+                              )}
+                              {isUnread && (
+                                <span className="inline-flex items-center gap-1 font-label text-[11px] text-primary">
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full bg-primary"
+                                    aria-hidden="true"
+                                  />
+                                  Unread
+                                </span>
+                              )}
+                            </div>
+                            <p
+                              className={`font-body text-body-sm ${
+                                n.isRead
+                                  ? "text-secondary-text"
+                                  : "text-dark-text"
+                              }`}
+                            >
+                              {n.message}
+                            </p>
+                            <div className="flex items-center justify-between gap-2 mt-1">
+                              <span className="font-body text-[11px] text-secondary-text">
+                                {n.timestamp}
+                              </span>
+                              {onMarkNotificationRead && isUnread && (
+                                <button
+                                  type="button"
+                                  onClick={() => onMarkNotificationRead(n.id)}
+                                  className="font-label text-[11px] text-primary hover:text-primary-hover cursor-pointer"
+                                >
+                                  Mark as read
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
