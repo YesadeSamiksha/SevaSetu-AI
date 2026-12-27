@@ -1,54 +1,44 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, type LucideIcon } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 
 interface RoleCardProps {
-  icon: LucideIcon;
   badge: string;
+  badgeClass: string;
   title: string;
   description: string;
   capabilities: string[];
   href: string;
   ctaLabel: string;
-  accentClass?: string;
 }
 
 export function RoleCard({
-  icon: Icon,
   badge,
+  badgeClass,
   title,
   description,
   capabilities,
   href,
   ctaLabel,
-  accentClass = "bg-indigo-50 text-indigo-900",
 }: RoleCardProps) {
   return (
-    <article className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-7 shadow-xs transition-all duration-200 hover:border-slate-300 hover:shadow-md">
-      <div>
-        <div className="flex items-center justify-between gap-3">
-          <span
-            className={`flex h-11 w-11 items-center justify-center rounded-lg ${accentClass}`}
-          >
-            <Icon className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600">
-            {badge}
-          </span>
-        </div>
-
-        <h3 className="mt-5 text-xl font-semibold text-slate-900">{title}</h3>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+    <article className="bg-surface border border-border rounded-md p-6 flex flex-col justify-between gap-6">
+      <div className="flex flex-col gap-3">
+        <span
+          className={`self-start px-2.5 py-0.5 rounded-full font-label text-label-sm ${badgeClass}`}
+        >
+          {badge}
+        </span>
+        <h3 className="font-headline text-headline-md text-dark-text">
+          {title}
+        </h3>
+        <p className="font-body text-body-md text-secondary-text">
           {description}
         </p>
-
-        <ul className="mt-5 space-y-2.5 border-t border-slate-100 pt-5">
+        <ul className="pt-2 flex flex-col gap-2 font-body text-body-sm text-dark-text">
           {capabilities.map((item) => (
-            <li
-              key={item}
-              className="flex items-start gap-2.5 text-sm text-slate-700"
-            >
-              <CheckCircle2
-                className="mt-0.5 h-4 w-4 shrink-0 text-teal-600"
+            <li key={item} className="flex items-center gap-2">
+              <Check
+                className="h-4 w-4 shrink-0 text-accent-text"
                 aria-hidden="true"
               />
               <span>{item}</span>
@@ -56,16 +46,13 @@ export function RoleCard({
           ))}
         </ul>
       </div>
-
-      <div className="mt-7 pt-2">
-        <Link
-          href={href}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 transition-colors hover:text-indigo-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-        >
-          {ctaLabel}
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </Link>
-      </div>
+      <Link
+        href={href}
+        className="inline-flex items-center gap-1.5 font-label text-label-lg text-primary hover:text-primary-hover"
+      >
+        {ctaLabel}
+        <ArrowRight className="h-[18px] w-[18px]" aria-hidden="true" />
+      </Link>
     </article>
   );
 }

@@ -1,77 +1,76 @@
 import {
-  BarChart3,
-  Bot,
+  AudioLines,
+  CheckCircle2,
+  GitBranch,
   Languages,
-  Mic,
-  TicketCheck,
-  UserCog,
+  TrendingUp,
+  Users,
 } from "lucide-react";
 import { FeatureCard } from "@/components/landing/FeatureCard";
 
 const features = [
   {
     icon: Languages,
+    tone: "primary" as const,
     title: "Multilingual AI Support",
     description:
-      "Deliver consistent, natural customer assistance across regional and global languages without forcing users into English-only forms.",
+      "Understand and respond to customers in 40+ regional and global languages with accurate, context-preserving translation.",
   },
   {
-    icon: Mic,
-    title: "Voice-Based Complaints",
+    icon: AudioLines,
+    tone: "accent" as const,
+    title: "Voice-Based Assistance",
     description:
-      "Capture spoken customer issues through speech-to-text and respond clearly, making complaint registration effortless for every user.",
+      "Capture spoken complaints cleanly, transcribe call audio in real time, and surface structured summaries for agents.",
   },
   {
-    icon: TicketCheck,
-    title: "Intelligent Ticket Management",
+    icon: CheckCircle2,
+    tone: "primary" as const,
+    title: "Automated Complaint Resolution",
     description:
-      "Automatically structure unstructured complaints into categorized, prioritized tickets with full conversation context.",
+      "Resolve standard order tracking, invoice corrections, and policy checks automatically using approved business rules.",
   },
   {
-    icon: Bot,
-    title: "Automated Resolution",
+    icon: GitBranch,
+    tone: "accent" as const,
+    title: "Intelligent Ticket Assignment",
     description:
-      "Resolve routine order, billing, and status queries immediately using AI workflows while reserving human bandwidth for complex cases.",
+      "Route complex complaints to the right specialist based on urgency, SLA deadlines, language, and live team workload.",
   },
   {
-    icon: UserCog,
-    title: "Smart Employee Assignment",
+    icon: Users,
+    tone: "primary" as const,
+    title: "Employee Collaboration",
     description:
-      "Route escalated tickets to the right specialist based on workload, domain expertise, and SLA urgency.",
+      "Share internal notes, escalation context, and AI-drafted resolution steps across billing, logistics, and support teams.",
   },
   {
-    icon: BarChart3,
+    icon: TrendingUp,
+    tone: "accent" as const,
     title: "Predictive Analytics",
     description:
-      "Surface recurring complaint patterns, SLA breach risks, and workforce bottlenecks before they impact customer trust.",
+      "Spot emerging complaint spikes, monitor SLA compliance, and measure resolution velocity before bottlenecks form.",
   },
 ];
 
 export function FeaturesSection() {
   return (
-    <section id="features" className="py-16 sm:py-20">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">
-            Platform Capabilities
-          </p>
-          <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-            Built for Fast, Structured Complaint Resolution
+    <section id="features" className="py-16 lg:py-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-10">
+        <div className="max-w-2xl flex flex-col gap-3">
+          <h2 className="font-headline text-headline-lg text-dark-text text-balance">
+            Built for clarity at every stage of support
           </h2>
-          <p className="mt-3 text-base text-slate-600">
-            Every layer of Seva Setu AI connects customer communication with
-            actionable workforce operations.
+          <p className="font-body text-body-lg text-secondary-text text-pretty">
+            Replace fragmented inboxes with a single system that understands
+            complaints, resolves routine requests, and equips agents with
+            verified context.
           </p>
         </div>
 
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
           {features.map((feature) => (
-            <FeatureCard
-              key={feature.title}
-              icon={feature.icon}
-              title={feature.title}
-              description={feature.description}
-            />
+            <FeatureCard key={feature.title} {...feature} />
           ))}
         </div>
       </div>

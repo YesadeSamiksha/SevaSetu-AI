@@ -1,42 +1,42 @@
 import {
   ArrowRight,
+  BarChart2,
   Brain,
-  CheckCircle,
-  LineChart,
-  MessageSquareWarning,
-  UserCheck,
+  Headphones,
+  MessageSquare,
+  Zap,
 } from "lucide-react";
 
 const steps = [
   {
-    step: "01",
-    icon: MessageSquareWarning,
-    title: "Customer Complaint",
-    description: "Text or voice issue submitted in the customer's preferred language.",
+    icon: MessageSquare,
+    iconColor: "text-primary",
+    title: "Customer Message",
+    description: "Submitted via portal, voice, or chat in any language.",
   },
   {
-    step: "02",
     icon: Brain,
-    title: "AI Understands",
-    description: "Extracts intent, sentiment, order context, and urgency level.",
+    iconColor: "text-accent-text",
+    title: "AI Understanding",
+    description: "Detects intent, urgency, order ID, and SLA priority.",
   },
   {
-    step: "03",
-    icon: CheckCircle,
-    title: "Automated Resolution",
-    description: "Resolves eligible queries immediately with verified workflows.",
+    icon: Zap,
+    iconColor: "text-primary",
+    title: "Smart Resolution",
+    description: "Auto-resolves routine cases or prepares a verified draft.",
   },
   {
-    step: "04",
-    icon: UserCheck,
-    title: "Human Escalation if Needed",
-    description: "Hands over complex tickets with AI summaries and suggested fixes.",
+    icon: Headphones,
+    iconColor: "text-accent-text",
+    title: "Human Support",
+    description: "Specialists step in with full context and one-click actions.",
   },
   {
-    step: "05",
-    icon: LineChart,
-    title: "Continuous Intelligence",
-    description: "Feeds resolution outcomes back into SLA and trend analytics.",
+    icon: BarChart2,
+    iconColor: "text-primary",
+    title: "Insights",
+    description: "Leaders track SLA compliance, root causes, and team load.",
   },
 ];
 
@@ -44,48 +44,38 @@ export function HowItWorksSection() {
   return (
     <section
       id="how-it-works"
-      className="border-y border-slate-200/80 bg-white py-16 sm:py-20"
+      className="bg-surface border-y border-border py-16 lg:py-20"
     >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <p className="text-xs font-semibold uppercase tracking-wider text-teal-700">
-            Workflow Architecture
-          </p>
-          <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-            How Seva Setu AI Works
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-10">
+        <div className="max-w-2xl flex flex-col gap-3">
+          <h2 className="font-headline text-headline-lg text-dark-text">
+            How It Works
           </h2>
-          <p className="mt-3 text-base text-slate-600">
-            A clear operational pipeline from initial complaint to measurable
-            intelligence.
+          <p className="font-body text-body-lg text-secondary-text">
+            A structured resolution pipeline that keeps customers informed and
+            teams focused.
           </p>
         </div>
 
-        <div className="mt-12 grid gap-5 md:grid-cols-5">
-          {steps.map(({ step, icon: Icon, title, description }, index) => (
-            <div key={step} className="relative flex flex-col">
-              <div className="flex h-full flex-col rounded-xl border border-slate-200 bg-slate-50/70 p-5">
-                <div className="flex items-center justify-between">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-950 text-white">
-                    <Icon className="h-4 w-4 text-teal-400" aria-hidden="true" />
-                  </span>
-                  <span className="font-mono text-xs font-semibold text-slate-400">
-                    {step}
-                  </span>
-                </div>
-                <h3 className="mt-4 text-base font-semibold text-slate-900">
-                  {title}
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  {description}
-                </p>
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-stretch">
+          {steps.map(({ icon: Icon, iconColor, title, description }, index) => (
+            <div
+              key={title}
+              className="bg-background border border-border rounded-md p-5 flex flex-col gap-2"
+            >
+              <div className="flex items-center justify-between">
+                <Icon className={`h-5 w-5 ${iconColor}`} aria-hidden="true" />
+                {index < steps.length - 1 && (
+                  <ArrowRight
+                    className="h-[18px] w-[18px] text-secondary-text hidden md:inline-block"
+                    aria-hidden="true"
+                  />
+                )}
               </div>
-
-              {index < steps.length - 1 && (
-                <ArrowRight
-                  className="pointer-events-none absolute -right-4 top-1/2 hidden h-4 w-4 -translate-y-1/2 text-slate-400 md:block"
-                  aria-hidden="true"
-                />
-              )}
+              <h3 className="font-title text-title-md text-dark-text">{title}</h3>
+              <p className="font-body text-body-sm text-secondary-text">
+                {description}
+              </p>
             </div>
           ))}
         </div>

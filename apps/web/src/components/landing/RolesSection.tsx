@@ -1,72 +1,65 @@
-import { Headphones, LayoutDashboard, Shield } from "lucide-react";
 import { RoleCard } from "@/components/landing/RoleCard";
 
 const roles = [
   {
-    icon: Headphones,
     badge: "For Customers",
+    badgeClass: "bg-primary-container text-on-primary-container",
     title: "Customer Portal",
     description:
-      "Fast, accessible self-service and guided complaint resolution in the language your customers prefer.",
+      "A calm, accessible self-service portal where customers chat with multilingual AI, track complaint status, and get instant order help.",
     capabilities: [
-      "Chat with AI in multiple languages",
-      "Submit text or voice complaints",
-      "Track real-time resolution status",
+      "Instant AI chat & language switching",
+      "Clear complaint status timeline",
+      "One-click order & refund shortcuts",
     ],
     href: "/customer/dashboard",
     ctaLabel: "Preview Customer Portal",
-    accentClass: "bg-blue-50 text-blue-700",
   },
   {
-    icon: LayoutDashboard,
     badge: "For Support Teams",
+    badgeClass: "bg-accent-container text-on-accent-container",
     title: "Employee Workspace",
     description:
-      "Focused ticket queues enriched with AI context so support agents resolve escalated cases faster.",
+      "A distraction-free queue built for speed—complete with live SLA countdowns, AI complaint summaries, and suggested resolutions.",
     capabilities: [
-      "Manage assigned tickets efficiently",
-      "View AI summaries & suggested resolutions",
-      "Monitor SLA countdowns & priorities",
+      "Priority queues & SLA countdowns",
+      "AI-generated complaint summaries",
+      "Policy-backed resolution drafts",
     ],
     href: "/employee/dashboard",
     ctaLabel: "Preview Employee Workspace",
-    accentClass: "bg-teal-50 text-teal-700",
   },
   {
-    icon: Shield,
-    badge: "For Operations Leaders",
+    badge: "For Operations Leads",
+    badgeClass: "bg-surface-subtle text-dark-text",
     title: "Admin Command Center",
     description:
-      "End-to-end visibility into workforce capacity, complaint trends, and SLA compliance.",
+      "Enterprise visibility into AI resolution rates, SLA compliance, complaint volume trends, and team workload distribution.",
     capabilities: [
-      "Monitor live support operations",
-      "Manage workforce & smart assignments",
-      "Analyze complaint trends & performance",
+      "Real-time SLA & resolution KPIs",
+      "Category & trend visualizations",
+      "Balanced employee workload tracking",
     ],
     href: "/admin/dashboard",
-    ctaLabel: "Preview Admin Command Center",
-    accentClass: "bg-indigo-50 text-indigo-900",
+    ctaLabel: "Preview Admin Center",
   },
 ];
 
 export function RolesSection() {
   return (
-    <section id="solutions" className="py-16 sm:py-20">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">
-            Three Dedicated Experiences
-          </p>
-          <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-            One Platform, Tailored for Every Role
+    <section id="solutions" className="py-16 lg:py-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-10">
+        <div className="max-w-2xl flex flex-col gap-3">
+          <h2 className="font-headline text-headline-lg text-dark-text">
+            One platform, tailored to every role
           </h2>
-          <p className="mt-3 text-base text-slate-600">
-            Customers, support specialists, and administrators each get a
-            purpose-built workspace connected by shared intelligence.
+          <p className="font-body text-body-lg text-secondary-text">
+            Dedicated workspaces for customers seeking answers, employees
+            resolving tickets, and operations leads managing performance.
           </p>
         </div>
 
-        <div className="mt-12 grid gap-6 lg:grid-cols-3">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
           {roles.map((role) => (
             <RoleCard key={role.title} {...role} />
           ))}

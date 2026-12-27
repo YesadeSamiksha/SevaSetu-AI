@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
-type ButtonVariant = "primary" | "secondary" | "outline" | "ghost";
+type ButtonVariant = "primary" | "secondary" | "tertiary";
 type ButtonSize = "sm" | "md" | "lg";
 
 interface BaseProps {
@@ -19,23 +19,21 @@ interface LinkButtonProps extends BaseProps {
 
 const variantStyles: Record<ButtonVariant, string> = {
   primary:
-    "bg-indigo-950 text-white hover:bg-indigo-900 shadow-sm focus-visible:ring-indigo-950",
+    "bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
   secondary:
-    "bg-blue-600 text-white hover:bg-blue-700 shadow-sm focus-visible:ring-blue-600",
-  outline:
-    "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 hover:border-slate-400 focus-visible:ring-slate-400",
-  ghost:
-    "text-slate-700 hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-slate-400",
+    "bg-surface text-dark-text border border-border hover:bg-surface-subtle hover:border-border-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+  tertiary:
+    "text-dark-text hover:bg-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
 };
 
 const sizeStyles: Record<ButtonSize, string> = {
-  sm: "px-3.5 py-2 text-sm",
-  md: "px-5 py-2.5 text-sm",
-  lg: "px-6 py-3 text-base",
+  sm: "px-3.5 py-2",
+  md: "px-4 py-2",
+  lg: "px-5 py-2.5",
 };
 
 const baseClasses =
-  "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none cursor-pointer";
+  "inline-flex items-center justify-center gap-2 rounded font-label text-label-lg transition-colors duration-state-change ease-out disabled:opacity-50 disabled:pointer-events-none cursor-pointer";
 
 export function Button({
   variant = "primary",
