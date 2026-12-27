@@ -48,10 +48,24 @@ const quickPrompts = [
   "Escalate my request to support",
 ];
 
-function formatTimestamp(isoOrText: string): string {
-  const date = new Date(isoOrText);
-  if (Number.isNaN(date.getTime())) return isoOrText;
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const ISO_WITHOUT_TZ_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
+
+function formatTimestamp(iso?: string | null): string {
+  if (!iso || typeof iso !== "string") return "";
+  const trimmed = iso.trim();
+  if (!trimmed) return "";
+  // Interpret naive ISO-8601 timestamps from the backend as UTC.
+  const normalized = ISO_WITHOUT_TZ_RE.test(trimmed)
+    ? `${trimmed}Z`
+    : trimmed;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
 }
 
 function mapBackendMessage(msg: BackendChatMessage): ChatMessage {
@@ -327,15 +341,17 @@ export function CustomerChatModal({
                 }`}
               >
                 <p>{msg.text}</p>
-                <span
-                  className={`mt-1 font-body text-[11px] ${
-                    msg.sender === "user"
-                      ? "text-on-primary/80"
-                      : "text-secondary-text"
-                  }`}
-                >
-                  {msg.timestamp}
-                </span>
+                {msg.timestamp && (
+                  <span
+                    className={`mt-1 font-body text-[11px] ${
+                      msg.sender === "user"
+                        ? "text-on-primary/80"
+                        : "text-secondary-text"
+                    }`}
+                  >
+                    {msg.timestamp}
+                  </span>
+                )}
               </div>
             ))
           )}

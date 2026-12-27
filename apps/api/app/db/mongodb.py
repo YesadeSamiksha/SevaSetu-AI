@@ -30,6 +30,7 @@ class MongoDBManager:
             client: AsyncMongoClient = AsyncMongoClient(
                 cleaned_uri,
                 serverSelectionTimeoutMS=5000,
+                tz_aware=True,
             )
             await client.admin.command("ping")
             self.client = client

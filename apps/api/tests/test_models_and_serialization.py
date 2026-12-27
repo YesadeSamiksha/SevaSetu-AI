@@ -1,4 +1,4 @@
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from bson import ObjectId
@@ -113,3 +113,25 @@ def test_message_enums_and_object_id_serialization() -> None:
 
     with pytest.raises(ValueError):
         to_object_id("not-a-valid-object-id")
+
+
+def test_serialize_document_normalizes_datetimes_to_utc() -> None:
+    oid = ObjectId()
+    naive_dt = datetime(2026, 12, 27, 9, 9, 0)
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    ist_dt = datetime(2026, 12, 27, 14, 39, 0, tzinfo=ist_tz)
+
+    serialized = serialize_document(
+        {
+            "_id": oid,
+            "naive_created_at": naive_dt,
+            "ist_created_at": ist_dt,
+        }
+    )
+    assert serialized is not None
+    assert serialized["naive_created_at"] == datetime(
+        2026, 12, 27, 9, 9, 0, tzinfo=timezone.utc
+    )
+    assert serialized["ist_created_at"] == datetime(
+        2026, 12, 27, 9, 9, 0, tzinfo=timezone.utc
+    )

@@ -35,9 +35,13 @@ def to_object_id(value: str | ObjectId) -> ObjectId:
 
 
 def serialize_value(value: Any) -> Any:
-    """Recursively convert BSON ObjectIds into strings."""
+    """Recursively convert BSON ObjectIds into strings and normalize datetimes to UTC."""
     if isinstance(value, ObjectId):
         return str(value)
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
     if isinstance(value, list):
         return [serialize_value(item) for item in value]
     if isinstance(value, Mapping):
