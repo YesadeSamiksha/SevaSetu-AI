@@ -8,10 +8,12 @@ from app.api.dependencies.repositories import (
     get_audit_repository,
     get_internal_note_repository,
     get_message_repository,
+    get_notification_repository,
     get_ticket_repository,
 )
 from app.models.audit_log import AuditLogCreate, AuditLogDocument
 from app.models.internal_note import InternalNoteCreate, InternalNoteDocument
+from app.models.notification import NotificationCreate
 from app.models.ticket import (
     TicketDocument,
     TicketPriority,
@@ -22,6 +24,7 @@ from app.models.user import UserPublic
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.internal_note_repository import InternalNoteRepository
 from app.repositories.message_repository import MessageRepository
+from app.repositories.notification_repository import NotificationRepository
 from app.repositories.ticket_repository import TicketRepository
 from app.schemas.employee import (
     EmployeeAiContextResponse,
@@ -134,6 +137,9 @@ async def update_ticket_status(
     current_user: UserPublic = Depends(require_employee),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
+    notification_repo: NotificationRepository = Depends(
+        get_notification_repository
+    ),
 ) -> TicketDocument:
     """Transition an assigned ticket's status and record an audit log entry."""
     ticket = await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
@@ -175,6 +181,18 @@ async def update_ticket_status(
             },
         )
     )
+    if updated.status != ticket.status:
+        await notification_repo.create(
+            NotificationCreate(
+                user_id=ticket.customer_id,
+                message=(
+                    f"Your ticket {ticket.ticket_code} status changed from "
+                    f"{ticket.status.value.replace('_', ' ')} to "
+                    f"{updated.status.value.replace('_', ' ')}."
+                ),
+                notification_type="ticket_updated",
+            )
+        )
     return updated
 
 

@@ -10,6 +10,7 @@ from app.api.dependencies.ai import get_chat_service, get_translation_service
 from app.api.dependencies.auth import get_user_repository
 from app.api.dependencies.repositories import (
     get_message_repository,
+    get_notification_repository,
     get_ticket_repository,
 )
 from app.core.config import get_settings
@@ -17,6 +18,18 @@ from app.core.security import create_access_token, hash_password
 from app.db.serialization import utc_now
 from app.main import app
 from app.models.message import MessageChannel, MessageCreate, MessageDocument, SenderRole
+from app.models.notification import NotificationCreate, NotificationDocument
+
+
+async def _make_notification(payload: NotificationCreate) -> NotificationDocument:
+    return NotificationDocument(
+        id=str(ObjectId()),
+        user_id=payload.user_id,
+        message=payload.message,
+        notification_type=payload.notification_type,
+        is_read=payload.is_read,
+        created_at=utc_now(),
+    )
 from app.models.ticket import TicketCreate, TicketDocument, TicketPriority, TicketStatus
 from app.models.user import UserInDB, UserRole
 from app.services.ai.chat import ChatService
@@ -156,11 +169,25 @@ def chat_7a_env(monkeypatch: pytest.MonkeyPatch):
         )
     )
 
+    notifications_list: list[NotificationDocument] = []
+
+    async def _create_notification(
+        payload: NotificationCreate,
+    ) -> NotificationDocument:
+        doc = await _make_notification(payload)
+        notifications_list.append(doc)
+        return doc
+
     app.dependency_overrides[get_user_repository] = lambda: _Users(
         {c1_id: c1, c2_id: c2, emp_id: emp}
     )
     app.dependency_overrides[get_ticket_repository] = lambda: tickets
     app.dependency_overrides[get_message_repository] = lambda: messages
+    app.dependency_overrides[get_notification_repository] = lambda: type(
+        "_Notifications",
+        (),
+        {"create": staticmethod(_create_notification)},
+    )()
 
     t_c1 = {"Authorization": f"Bearer {create_access_token(c1_id, 'customer')[0]}"}
     t_c2 = {"Authorization": f"Bearer {create_access_token(c2_id, 'customer')[0]}"}
@@ -169,8 +196,10 @@ def chat_7a_env(monkeypatch: pytest.MonkeyPatch):
     with TestClient(app) as client:
         yield {
             "client": client,
+            "c1_id": c1_id,
             "ticket_id": ticket_id,
             "messages": messages,
+            "notifications": notifications_list,
             "t_c1": t_c1,
             "t_c2": t_c2,
             "t_emp": t_emp,
@@ -305,3 +334,61 @@ def test_7a_missing_key_timeout_empty_and_no_duplicate_on_retry(chat_7a_env) -> 
     )
     assert res_502.status_code == 502
     assert len(messages.items) == 2
+
+
+def test_7a_new_ticket_creates_notification_and_followup_does_not_duplicate(
+    chat_7a_env,
+) -> None:
+    client = chat_7a_env["client"]
+    notifications = chat_7a_env["notifications"]
+    c1_id = chat_7a_env["c1_id"]
+
+    def sarvam_ok(_req: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={
+                "model": "sarvam-105b",
+                "choices": [
+                    {
+                        "message": {"content": "I have opened a ticket for you."},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    sarvam_client = SarvamClient(
+        api_key="sk_test_key",
+        transport=httpx2.MockTransport(sarvam_ok),
+    )
+    app.dependency_overrides[get_chat_service] = lambda: ChatService(
+        client=sarvam_client
+    )
+    app.dependency_overrides[get_translation_service] = lambda: TranslationService(
+        client=sarvam_client
+    )
+
+    # First message without ticket_id -> creates new ticket and 1 notification
+    res1 = client.post(
+        "/api/v1/customer/ai-chat",
+        headers=chat_7a_env["t_c1"],
+        json={"message": "Need help with my order", "preferred_language": "en"},
+    )
+    assert res1.status_code == 200
+    new_ticket_id = res1.json()["ticket_id"]
+    assert len(notifications) == 1
+    assert notifications[0].user_id == c1_id
+    assert notifications[0].notification_type == "ticket_created"
+
+    # Follow-up message on the same ticket_id -> must NOT create a duplicate notification
+    res2 = client.post(
+        "/api/v1/customer/ai-chat",
+        headers=chat_7a_env["t_c1"],
+        json={
+            "message": "Any update?",
+            "ticket_id": new_ticket_id,
+            "preferred_language": "en",
+        },
+    )
+    assert res2.status_code == 200
+    assert len(notifications) == 1

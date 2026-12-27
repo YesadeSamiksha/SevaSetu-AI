@@ -9,6 +9,7 @@ from app.api.dependencies.repositories import (
     get_audit_repository,
     get_internal_note_repository,
     get_message_repository,
+    get_notification_repository,
     get_ticket_repository,
 )
 from app.core.config import get_settings
@@ -204,6 +205,10 @@ class MockAuditRepo:
         return [a for a in self.logs if a.actor_id == actor_id][:limit]
 
 
+async def _noop_async(_payload: object) -> None:
+    return None
+
+
 @pytest.fixture
 def employee_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv(
@@ -252,11 +257,21 @@ def employee_env(monkeypatch: pytest.MonkeyPatch):
     )
     message_repo.seed(ticket1.id, cust.id, "Duplicate charge on order ORD-9102")
 
+    notifications_list: list[object] = []
+
+    async def _capture_notification(payload: object) -> None:
+        notifications_list.append(payload)
+
     app.dependency_overrides[get_user_repository] = lambda: user_repo
     app.dependency_overrides[get_ticket_repository] = lambda: ticket_repo
     app.dependency_overrides[get_message_repository] = lambda: message_repo
     app.dependency_overrides[get_internal_note_repository] = lambda: note_repo
     app.dependency_overrides[get_audit_repository] = lambda: audit_repo
+    app.dependency_overrides[get_notification_repository] = lambda: type(
+        "_Notifications",
+        (),
+        {"create": staticmethod(_capture_notification)},
+    )()
 
     with TestClient(app) as client:
         yield {
@@ -269,6 +284,7 @@ def employee_env(monkeypatch: pytest.MonkeyPatch):
             "ticket2": ticket2,
             "other_ticket": other_ticket,
             "audit_repo": audit_repo,
+            "notifications": notifications_list,
         }
 
     app.dependency_overrides.clear()
@@ -433,3 +449,23 @@ def test_employee_summary_activity_and_ai_context(employee_env) -> None:
     assert ctx["ai_integrated"] is False
     assert ctx["existing_ai_summary"] == "Existing summary from prior triage."
     assert len(ctx["conversation_history"]) == 1
+
+
+def test_employee_status_update_creates_customer_notification(
+    employee_env,
+) -> None:
+    client = employee_env["client"]
+    t_emp1 = employee_env["t_emp1"]
+    ticket1 = employee_env["ticket1"]
+    notifications = employee_env["notifications"]
+
+    res = client.patch(
+        f"/api/v1/employee/tickets/{ticket1.id}/status",
+        headers=t_emp1,
+        json={"status": "in_progress"},
+    )
+    assert res.status_code == 200
+    assert len(notifications) == 1
+    assert notifications[0].user_id == ticket1.customer_id
+    assert notifications[0].notification_type == "ticket_updated"
+    assert ticket1.ticket_code in notifications[0].message

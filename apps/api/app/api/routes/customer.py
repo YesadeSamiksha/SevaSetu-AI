@@ -21,7 +21,7 @@ from app.api.dependencies.repositories import (
 )
 from app.db.serialization import utc_now
 from app.models.message import MessageChannel, MessageCreate, MessageDocument, SenderRole
-from app.models.notification import NotificationDocument
+from app.models.notification import NotificationCreate, NotificationDocument
 from app.models.ticket import TicketCreate, TicketDocument, TicketPriority, TicketStatus
 from app.models.user import UserPublic, UserUpdate
 from app.repositories.message_repository import MessageRepository
@@ -148,9 +148,12 @@ async def create_customer_ticket(
     payload: CustomerTicketCreateRequest,
     current_user: UserPublic = Depends(require_customer),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    notification_repo: NotificationRepository = Depends(
+        get_notification_repository
+    ),
 ) -> TicketDocument:
     """Create a new support ticket owned by the authenticated customer."""
-    return await _create_ticket_with_unique_code(
+    ticket = await _create_ticket_with_unique_code(
         customer=current_user,
         title=payload.title,
         description=payload.description,
@@ -159,6 +162,17 @@ async def create_customer_ticket(
         detected_language=payload.detected_language,
         ticket_repo=ticket_repo,
     )
+    await notification_repo.create(
+        NotificationCreate(
+            user_id=current_user.id,
+            message=(
+                f"Support ticket {ticket.ticket_code} has been created "
+                f"for '{ticket.title}'."
+            ),
+            notification_type="ticket_created",
+        )
+    )
+    return ticket
 
 
 @router.get("/tickets", response_model=CustomerTicketListResponse)
@@ -291,6 +305,9 @@ async def customer_ai_chat_intake(
     current_user: UserPublic = Depends(require_customer),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
     message_repo: MessageRepository = Depends(get_message_repository),
+    notification_repo: NotificationRepository = Depends(
+        get_notification_repository
+    ),
     chat_service: ChatService = Depends(get_chat_service),
     translation_service: TranslationService = Depends(get_translation_service),
 ) -> CustomerAiChatResponse:
@@ -299,6 +316,7 @@ async def customer_ai_chat_intake(
         payload.preferred_language or current_user.preferred_language
     ).strip()
 
+    created_new_ticket = payload.ticket_id is None
     if payload.ticket_id is not None:
         ticket = await _get_owned_ticket(
             payload.ticket_id, current_user.id, ticket_repo
@@ -313,6 +331,16 @@ async def customer_ai_chat_intake(
             category="general",
             detected_language=language,
             ticket_repo=ticket_repo,
+        )
+        await notification_repo.create(
+            NotificationCreate(
+                user_id=current_user.id,
+                message=(
+                    f"Support ticket {ticket.ticket_code} has been created "
+                    "via AI Assistant."
+                ),
+                notification_type="ticket_created",
+            )
         )
 
     cleaned_message = payload.message.strip()

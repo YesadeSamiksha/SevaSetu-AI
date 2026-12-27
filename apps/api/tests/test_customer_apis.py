@@ -151,6 +151,21 @@ class MockNotificationRepo:
         self.notifications[nid] = doc
         return doc
 
+    async def create(
+        self, payload: NotificationCreate
+    ) -> NotificationDocument:
+        nid = str(ObjectId())
+        doc = NotificationDocument(
+            id=nid,
+            user_id=payload.user_id,
+            message=payload.message,
+            notification_type=payload.notification_type,
+            is_read=payload.is_read,
+            created_at=utc_now(),
+        )
+        self.notifications[nid] = doc
+        return doc
+
     async def list_by_user(
         self, user_id: str, unread_only: bool = False, limit: int = 50
     ) -> list[NotificationDocument]:
@@ -409,3 +424,42 @@ def test_customer_notifications_ownership(customer_env) -> None:
     )
     assert read_res.status_code == 200
     assert read_res.json()["is_read"] is True
+
+
+def test_ticket_creation_generates_customer_notification(customer_env) -> None:
+    client = customer_env["client"]
+    t1 = customer_env["t1"]
+    t2 = customer_env["t2"]
+
+    create_res = client.post(
+        "/api/v1/customer/tickets",
+        headers=t1,
+        json={
+            "title": "Order delayed",
+            "description": "My package has not arrived yet.",
+            "category": "delivery",
+        },
+    )
+    assert create_res.status_code == 201
+    ticket_code = create_res.json()["ticket_code"]
+
+    # Customer 1 sees the unread notification; Customer 2 does not
+    c1_notifs = client.get("/api/v1/customer/notifications", headers=t1)
+    assert c1_notifs.status_code == 200
+    items = c1_notifs.json()
+    assert len(items) == 1
+    assert ticket_code in items[0]["message"]
+    assert items[0]["notification_type"] == "ticket_created"
+    assert items[0]["is_read"] is False
+
+    c2_notifs = client.get("/api/v1/customer/notifications", headers=t2)
+    assert c2_notifs.status_code == 200
+    assert c2_notifs.json() == []
+
+    # Mark as read
+    mark_res = client.patch(
+        f"/api/v1/customer/notifications/{items[0]['id']}/read",
+        headers=t1,
+    )
+    assert mark_res.status_code == 200
+    assert mark_res.json()["is_read"] is True
