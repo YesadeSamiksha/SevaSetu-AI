@@ -3,6 +3,7 @@
 **Multilingual AI-Powered Customer Support & Workforce Intelligence Platform**
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://sevasetu-connect.vercel.app/)
+[![Demo Video](https://img.shields.io/badge/Demo%20Video-Google%20Drive-4285F4?style=for-the-badge&logo=googledrive&logoColor=white)](https://drive.google.com/file/d/1nx3Yp2X9GiQbX1e3QHCuctMOdLGlX76V/view?usp=drivesdk)
 [![Frontend](https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -18,6 +19,8 @@
 ## 🔗 Quick Links
 
 - **Live Application:** [https://sevasetu-connect.vercel.app/](https://sevasetu-connect.vercel.app/)
+- **Demo Video (Hinglish · 1080p):** [Watch on Google Drive](https://drive.google.com/file/d/1nx3Yp2X9GiQbX1e3QHCuctMOdLGlX76V/view?usp=drivesdk) — *voiced with Sarvam AI (`bulbul:v4-flash` / `shubh_enhi_ads`)*
+- **Demo Videos Folder:** [Google Drive Folder](https://drive.google.com/drive/folders/12H3OsZdJDpeKSRLZgSD85zNA9rAwbfN2)
 - **GitHub Repository:** [https://github.com/YesadeSamiksha/SevaSetu-AI](https://github.com/YesadeSamiksha/SevaSetu-AI)
 
 ---
