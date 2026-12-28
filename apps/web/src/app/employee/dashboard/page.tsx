@@ -16,6 +16,7 @@ import { EmployeeSummaryCards } from "@/components/employee/EmployeeSummaryCards
 import { EmployeeTicketQueue } from "@/components/employee/EmployeeTicketQueue";
 import { EmployeeRecentActivity } from "@/components/employee/EmployeeRecentActivity";
 import { EmployeeAiCopilotPanel } from "@/components/employee/EmployeeAiCopilotPanel";
+import { LiveQueuePanel } from "@/components/employee/LiveQueuePanel";
 import {
   EMPLOYEE_NOTIFICATIONS,
   INITIAL_EMPLOYEE_ACTIVITY,
@@ -141,6 +142,8 @@ function EmployeeDashboardContent({
         </span>
       }
     >
+      <LiveQueuePanel />
+
       <EmployeeSummaryCards
         pendingCount={pendingCount}
         resolvedCount={resolvedCount}

@@ -42,6 +42,9 @@ export function Navbar() {
         </nav>
 
         <div className="hidden md:flex items-center gap-3">
+          <LinkButton href="/widget" variant="secondary" size="sm">
+            Try Widget
+          </LinkButton>
           <LinkButton href="/login" variant="tertiary" size="sm">
             Sign In
           </LinkButton>
@@ -78,6 +81,14 @@ export function Navbar() {
             </a>
           ))}
           <div className="pt-3 border-t border-border flex flex-col gap-2">
+            <LinkButton
+              href="/widget"
+              variant="secondary"
+              size="lg"
+              className="w-full"
+            >
+              Try Live Widget
+            </LinkButton>
             <LinkButton
               href="/login"
               variant="secondary"

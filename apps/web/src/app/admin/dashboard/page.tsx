@@ -16,6 +16,7 @@ import { ComplaintTrendsChart } from "@/components/admin/ComplaintTrendsChart";
 import { TicketCategoryCard } from "@/components/admin/TicketCategoryCard";
 import { EmployeeWorkloadTable } from "@/components/admin/EmployeeWorkloadTable";
 import { AdminRecentActivity } from "@/components/admin/AdminRecentActivity";
+import { EmbedWidgetCard } from "@/components/admin/EmbedWidgetCard";
 import {
   ADMIN_ACTIVITY,
   ADMIN_KPIS,
@@ -73,6 +74,8 @@ function AdminDashboardContent({
     >
       <div id="top" className="flex flex-col gap-6">
         <AdminKpiGrid kpis={ADMIN_KPIS} />
+
+        <EmbedWidgetCard />
 
         <div
           id="trends"

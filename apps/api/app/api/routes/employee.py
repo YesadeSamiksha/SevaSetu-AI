@@ -3,15 +3,18 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.api.dependencies.ai import get_chat_service
-from app.api.dependencies.auth import require_employee
+from app.api.dependencies.auth import get_user_repository, require_employee
 from app.api.dependencies.repositories import (
     get_audit_repository,
     get_internal_note_repository,
     get_message_repository,
+    get_notification_repository,
     get_ticket_repository,
 )
 from app.models.audit_log import AuditLogCreate, AuditLogDocument
 from app.models.internal_note import InternalNoteCreate, InternalNoteDocument
+from app.models.message import MessageChannel, MessageCreate, MessageDocument, SenderRole
+from app.models.notification import NotificationCreate
 from app.models.ticket import (
     TicketDocument,
     TicketPriority,
@@ -22,9 +25,12 @@ from app.models.user import UserPublic
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.internal_note_repository import InternalNoteRepository
 from app.repositories.message_repository import MessageRepository
+from app.repositories.notification_repository import NotificationRepository
 from app.repositories.ticket_repository import TicketRepository
+from app.repositories.user_repository import UserRepository
 from app.schemas.employee import (
     EmployeeAiContextResponse,
+    EmployeeCustomerReplyRequest,
     EmployeeDashboardSummaryResponse,
     EmployeeInternalNoteCreateRequest,
     EmployeeTicketListResponse,
@@ -91,23 +97,26 @@ async def get_employee_profile(
 async def list_assigned_tickets(
     ticket_status: TicketStatus | None = Query(default=None, alias="status"),
     priority: TicketPriority | None = Query(default=None),
+    include_unassigned: bool = Query(default=True),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
     current_user: UserPublic = Depends(require_employee),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
 ) -> EmployeeTicketListResponse:
-    """List tickets assigned to the authenticated employee with filtering and pagination."""
-    items = await ticket_repo.list_by_employee(
+    """List tickets assigned to the employee and optionally unassigned open queue tickets."""
+    items = await ticket_repo.list_employee_queue(
         employee_id=current_user.id,
         status=ticket_status,
         priority=priority,
+        include_unassigned=include_unassigned,
         skip=skip,
         limit=limit,
     )
-    total = await ticket_repo.count_by_employee(
+    total = await ticket_repo.count_employee_queue(
         employee_id=current_user.id,
         status=ticket_status,
         priority=priority,
+        include_unassigned=include_unassigned,
     )
     return EmployeeTicketListResponse(
         items=items,
@@ -134,8 +143,10 @@ async def update_ticket_status(
     current_user: UserPublic = Depends(require_employee),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
+    notification_repo: NotificationRepository = Depends(get_notification_repository),
+    user_repo: UserRepository = Depends(get_user_repository),
 ) -> TicketDocument:
-    """Transition an assigned ticket's status and record an audit log entry."""
+    """Transition an assigned ticket's status, record audit log, and queue resolution notification."""
     ticket = await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
 
     if payload.status == TicketStatus.OPEN:
@@ -175,7 +186,99 @@ async def update_ticket_status(
             },
         )
     )
+
+    if payload.status in {TicketStatus.RESOLVED, TicketStatus.CLOSED}:
+        customer = await user_repo.get_by_id(ticket.customer_id)
+        customer_email = customer.email if customer is not None else "unknown"
+        notification = await notification_repo.create(
+            NotificationCreate(
+                user_id=ticket.customer_id,
+                message=(
+                    f"Resolution summary queued for email ({customer_email}) "
+                    f"for ticket {ticket.ticket_code}."
+                ),
+                notification_type="ticket_resolution",
+                is_read=False,
+            )
+        )
+        await audit_repo.create(
+            AuditLogCreate(
+                actor_id=current_user.id,
+                actor_name=current_user.full_name,
+                action_type="resolution_notification_queued",
+                ticket_code=ticket.ticket_code,
+                details={
+                    "notification_id": notification.id,
+                    "customer_email": customer_email,
+                    "status": payload.status.value,
+                },
+            )
+        )
+
     return updated
+
+
+@router.post(
+    "/tickets/{ticket_id}/reply",
+    response_model=MessageDocument,
+    status_code=status.HTTP_201_CREATED,
+)
+async def send_customer_reply(
+    ticket_id: str,
+    payload: EmployeeCustomerReplyRequest,
+    current_user: UserPublic = Depends(require_employee),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    message_repo: MessageRepository = Depends(get_message_repository),
+    audit_repo: AuditRepository = Depends(get_audit_repository),
+) -> MessageDocument:
+    """Send a customer-visible reply; auto-assigns unassigned tickets and moves open/assigned to in_progress."""
+    ticket = await ticket_repo.get_by_id(ticket_id)
+    if ticket is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ticket not found.",
+        )
+    if (
+        ticket.assigned_employee_id is not None
+        and ticket.assigned_employee_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not assigned to this ticket.",
+        )
+
+    updates: dict[str, object] = {}
+    if ticket.assigned_employee_id is None:
+        updates["assigned_employee_id"] = current_user.id
+    if ticket.status in {TicketStatus.OPEN, TicketStatus.ASSIGNED}:
+        updates["status"] = TicketStatus.IN_PROGRESS
+
+    if updates:
+        await ticket_repo.update(ticket.id, TicketUpdate(**updates))
+
+    message = await message_repo.create(
+        MessageCreate(
+            ticket_id=ticket.id,
+            sender_role=SenderRole.EMPLOYEE,
+            sender_id=current_user.id,
+            original_text=payload.message_text.strip(),
+            language=(payload.language or ticket.detected_language or "en").strip(),
+            channel=MessageChannel.CHAT,
+        )
+    )
+    await audit_repo.create(
+        AuditLogCreate(
+            actor_id=current_user.id,
+            actor_name=current_user.full_name,
+            action_type="employee_reply_sent",
+            ticket_code=ticket.ticket_code,
+            details={
+                "message_id": message.id,
+                "auto_assigned": ticket.assigned_employee_id is None,
+            },
+        )
+    )
+    return message
 
 
 @router.post(

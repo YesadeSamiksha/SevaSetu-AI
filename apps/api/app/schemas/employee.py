@@ -27,6 +27,13 @@ class EmployeeInternalNoteCreateRequest(BaseModel):
     note_text: str = Field(..., min_length=1, max_length=5000)
 
 
+class EmployeeCustomerReplyRequest(BaseModel):
+    """Payload for sending a customer-visible reply from an employee."""
+
+    message_text: str = Field(..., min_length=1, max_length=5000)
+    language: str | None = Field(default=None, min_length=2, max_length=16)
+
+
 class EmployeeDashboardSummaryResponse(BaseModel):
     """Operational metrics calculated strictly from the employee's assigned tickets."""
 

@@ -59,7 +59,7 @@ export async function fetchTicketMessages(
 
 export interface VoiceTranscribeResponse {
   transcript: string;
-  language_code?: string | null;
+  detected_language?: string | null;
   model?: string | null;
 }
 
