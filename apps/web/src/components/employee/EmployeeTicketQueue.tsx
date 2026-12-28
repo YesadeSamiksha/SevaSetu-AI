@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { Search } from "lucide-react";
+import { motion } from "motion/react";
 import type {
   BackendTicketPriority,
   BackendTicketStatus,
@@ -101,53 +100,53 @@ export function EmployeeTicketQueue({
         <h2 className="font-headline text-headline-sm text-dark-text">
           Assigned Tickets
         </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search
-              className="h-3.5 w-3.5 text-secondary-text absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search code or title…"
-              aria-label="Search assigned tickets"
-              className="pl-8 pr-2.5 py-1 rounded border border-border bg-surface text-dark-text placeholder:text-secondary-text font-body text-body-sm focus:border-primary focus:outline-none w-44"
-            />
-          </div>
-          <div
-            role="tablist"
-            aria-label="Filter assigned tickets"
-            className="inline-flex rounded border border-border bg-surface p-0.5"
+        <div
+          role="tablist"
+          aria-label="Filter assigned tickets"
+          className="inline-flex rounded border border-border bg-surface p-0.5"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "pending"}
+            onClick={() => onTabChange("pending")}
+            className={`relative px-3 py-1 rounded-sm font-label text-label-md transition-colors duration-state-change cursor-pointer ${
+              activeTab === "pending"
+                ? "text-primary"
+                : "text-secondary-text hover:text-dark-text"
+            }`}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "pending"}
-              onClick={() => onTabChange("pending")}
-              className={`px-3 py-1 rounded-sm font-label text-label-md transition-colors duration-state-change cursor-pointer ${
-                activeTab === "pending"
-                  ? "bg-primary-container text-primary"
-                  : "text-secondary-text hover:text-dark-text"
-              }`}
-            >
-              Active ({pendingCountLabel})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "resolved"}
-              onClick={() => onTabChange("resolved")}
-              className={`px-3 py-1 rounded-sm font-label text-label-md transition-colors duration-state-change cursor-pointer ${
-                activeTab === "resolved"
-                  ? "bg-primary-container text-primary"
-                  : "text-secondary-text hover:text-dark-text"
-              }`}
-            >
-              Resolved ({resolvedCountLabel})
-            </button>
-          </div>
+            {activeTab === "pending" && (
+              <motion.span
+                layoutId="employee-queue-tab-pill"
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-sm bg-primary-container"
+                aria-hidden="true"
+              />
+            )}
+            <span className="relative z-10">Pending ({pendingCountLabel})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "resolved"}
+            onClick={() => onTabChange("resolved")}
+            className={`relative px-3 py-1 rounded-sm font-label text-label-md transition-colors duration-state-change cursor-pointer ${
+              activeTab === "resolved"
+                ? "text-primary"
+                : "text-secondary-text hover:text-dark-text"
+            }`}
+          >
+            {activeTab === "resolved" && (
+              <motion.span
+                layoutId="employee-queue-tab-pill"
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-sm bg-primary-container"
+                aria-hidden="true"
+              />
+            )}
+            <span className="relative z-10">Resolved ({resolvedCountLabel})</span>
+          </button>
         </div>
       </div>
 

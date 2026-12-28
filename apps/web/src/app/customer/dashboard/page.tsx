@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -53,97 +52,30 @@ import type {
 export default function CustomerDashboardPage() {
   return (
     <AuthGuard requiredRole="customer">
-      {(authUser) => <CustomerDashboardContent initialProfile={authUser} />}
+      {(authUser) => (
+        <CustomerDashboardContent
+          userId={authUser.id}
+          user={{
+            initials: getInitials(authUser.full_name),
+            name: authUser.full_name,
+            roleLabel: "Customer Account",
+          }}
+        />
+      )}
     </AuthGuard>
   );
 }
 
-const ACTIVE_CHAT_TICKET_KEY = "sevasetu_active_chat_ticket_id";
-const SUPPORTED_LANGUAGES = new Set<LanguageCode>([
-  "en",
-  "hi",
-  "mr",
-  "ta",
-  "te",
-  "bn",
-  "kn",
-  "ml",
-  "gu",
-  "pa",
-  "od",
-]);
-
-function normalizeLanguageCode(lang?: string | null): LanguageCode {
-  const base = (lang || "").trim().toLowerCase().split("-")[0] as LanguageCode;
-  return SUPPORTED_LANGUAGES.has(base) ? base : "en";
-}
-
-const ISO_WITHOUT_TZ_RE =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
-
-function mapTicketStatus(status: BackendTicketStatus): ComplaintStatus {
-  switch (status) {
-    case "open":
-    case "assigned":
-    case "in_progress":
-      return "In Progress";
-    case "pending":
-      return "Pending";
-    case "resolved":
-    case "closed":
-      return "Resolved";
-  }
-}
-
-function formatTicketDate(iso?: string | null): string {
-  if (!iso) return "";
-  const trimmed = iso.trim();
-  if (!trimmed) return "";
-  const normalized = ISO_WITHOUT_TZ_RE.test(trimmed)
-    ? `${trimmed}Z`
-    : trimmed;
-  const date = new Date(normalized);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
-
-function mapTicketToComplaint(ticket: CustomerTicket): CustomerComplaint {
-  const code = ticket.ticket_code.startsWith("#")
-    ? ticket.ticket_code
-    : `#${ticket.ticket_code}`;
-  return {
-    id: ticket.id,
-    ticketCode: code,
-    summary: ticket.title,
-    orderId: ticket.order_ref || "—",
-    status: mapTicketStatus(ticket.status),
-    lastUpdated: formatTicketDate(ticket.updated_at || ticket.created_at),
-  };
-}
-
-function mapNotificationItem(n: CustomerNotification): NotificationItem {
-  return {
-    id: n.id,
-    message: n.message,
-    timestamp: formatTicketDate(n.created_at),
-    notificationType: n.notification_type,
-    isRead: n.is_read,
-  };
-}
+const ACTIVE_CHAT_TICKET_KEY_PREFIX = "sevasetu_active_chat_ticket_id";
 
 function CustomerDashboardContent({
-  initialProfile,
+  userId,
+  user,
 }: {
-  initialProfile: CustomerProfile;
+  userId: string;
+  user: { initials: string; name: string; roleLabel: string };
 }) {
-  const router = useRouter();
-  const [profile, setProfile] = useState<CustomerProfile>(initialProfile);
+  const storageKey = `${ACTIVE_CHAT_TICKET_KEY_PREFIX}:${userId}`;
   const [activeNavId, setActiveNavId] = useState("home");
   const [language, setLanguage] = useState<LanguageCode>(() =>
     normalizeLanguageCode(initialProfile.preferred_language)
@@ -172,11 +104,12 @@ function CustomerDashboardContent({
   const [ticketsError, setTicketsError] = useState<string | null>(null);
   const [selectedComplaint, setSelectedComplaint] =
     useState<CustomerComplaint | null>(null);
-  const [activeTicketId, setActiveTicketId] = useState<string | null>(() =>
-    typeof window !== "undefined"
-      ? window.sessionStorage.getItem(ACTIVE_CHAT_TICKET_KEY)
-      : null
-  );
+  const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveTicketId(window.sessionStorage.getItem(storageKey));
+  }, [storageKey]);
+
   const [chatState, setChatState] = useState<{
     open: boolean;
     topic?: string;
@@ -357,15 +290,11 @@ function CustomerDashboardContent({
 
   const handleTicketIdChange = (nextId: string | null) => {
     setActiveTicketId(nextId);
-    if (typeof window !== "undefined") {
-      if (nextId) {
-        window.sessionStorage.setItem(ACTIVE_CHAT_TICKET_KEY, nextId);
-      } else {
-        window.sessionStorage.removeItem(ACTIVE_CHAT_TICKET_KEY);
-      }
-    }
-    if (nextId && !complaints.some((item) => item.id === nextId)) {
-      void loadTickets({ silent: true });
+    if (typeof window === "undefined") return;
+    if (nextId) {
+      window.sessionStorage.setItem(storageKey, nextId);
+    } else {
+      window.sessionStorage.removeItem(storageKey);
     }
   };
 

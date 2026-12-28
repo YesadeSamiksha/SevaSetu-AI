@@ -9,6 +9,7 @@ import {
   Inbox,
   Sparkles,
 } from "lucide-react";
+import { toast } from "sonner";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { getInitials, type AuthUser } from "@/lib/api/auth";
@@ -42,28 +43,17 @@ import {
 } from "@/components/employee/EmployeeTicketQueue";
 import { EmployeeRecentActivity } from "@/components/employee/EmployeeRecentActivity";
 import { EmployeeAiCopilotPanel } from "@/components/employee/EmployeeAiCopilotPanel";
-import { EmployeeProfileModal } from "@/components/employee/EmployeeProfileModal";
-import type { NotificationItem, SidebarNavItem } from "@/types/dashboard";
-
-function mapEmployeeNotification(n: CustomerNotification): NotificationItem {
-  const d = new Date(n.created_at);
-  const timestamp = Number.isNaN(d.getTime())
-    ? ""
-    : d.toLocaleString("en-US", {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-      });
-  return {
-    id: n.id,
-    message: n.message,
-    timestamp,
-    notificationType: n.notification_type,
-    isRead: n.is_read,
-  };
-}
+import { LiveQueuePanel } from "@/components/employee/LiveQueuePanel";
+import {
+  EMPLOYEE_NOTIFICATIONS,
+  INITIAL_EMPLOYEE_ACTIVITY,
+  INITIAL_EMPLOYEE_TICKETS,
+} from "@/lib/mock-employee-data";
+import type {
+  EmployeeActivityItem,
+  EmployeeTicket,
+  SidebarNavItem,
+} from "@/types/dashboard";
 
 export default function EmployeeDashboardPage() {
   return (
@@ -254,131 +244,24 @@ function EmployeeDashboardContent({
     { id: "activity", label: "Recent Activity", href: "#activity", icon: History },
   ];
 
-  const handleUpdateStatus = async (
-    ticketId: string,
-    nextStatus: BackendTicketStatus
-  ) => {
-    setIsUpdatingStatus(true);
-    setActionError(null);
-    try {
-      await updateEmployeeTicketStatus(ticketId, nextStatus);
-      await refreshAll();
-      const ctx = await fetchEmployeeTicketAiContext(ticketId, false);
-      setTicketContext(ctx);
-    } catch (err) {
-      const msg = handleAuthOrError(err, "Unable to update ticket status.");
-      if (msg) setActionError(msg);
-    } finally {
-      setIsUpdatingStatus(false);
-    }
-  };
-
-  const handleAddInternalNote = async (
-    ticketId: string,
-    noteText: string
-  ): Promise<boolean> => {
-    setIsAddingNote(true);
-    setActionError(null);
-    try {
-      await createEmployeeInternalNote(ticketId, noteText);
-      const [ctx, actRes] = await Promise.all([
-        fetchEmployeeTicketAiContext(ticketId, false),
-        fetchEmployeeActivity(20),
-      ]);
-      setTicketContext(ctx);
-      setActivity(actRes);
-      return true;
-    } catch (err) {
-      const msg = handleAuthOrError(err, "Unable to save internal note.");
-      if (msg) setActionError(msg);
-      return false;
-    } finally {
-      setIsAddingNote(false);
-    }
-  };
-
-  const handleSendReply = async (
-    ticketId: string,
-    replyText: string
-  ): Promise<boolean> => {
-    setIsSendingReply(true);
-    setActionError(null);
-    try {
-      await sendEmployeeReply(ticketId, replyText, true);
-      const [ctx, actRes] = await Promise.all([
-        fetchEmployeeTicketAiContext(ticketId, false),
-        fetchEmployeeActivity(20),
-      ]);
-      setTicketContext(ctx);
-      setActivity(actRes);
-      return true;
-    } catch (err) {
-      const msg = handleAuthOrError(err, "Unable to send reply.");
-      if (msg) setActionError(msg);
-      return false;
-    } finally {
-      setIsSendingReply(false);
-    }
-  };
-
-  const handleMarkNotificationRead = useCallback(
-    async (notificationId: string) => {
-      if (markingNotifIdsRef.current.has(notificationId)) return;
-      markingNotifIdsRef.current.add(notificationId);
-      try {
-        const updated = await markEmployeeNotificationRead(notificationId);
-        const mapped = mapEmployeeNotification(updated);
-        setNotifications((prev) =>
-          prev.map((item) => (item.id === notificationId ? mapped : item))
-        );
-      } catch (err) {
-        const msg = handleAuthOrError(
-          err,
-          "Unable to mark notification as read."
-        );
-        if (msg) setNotificationsError(msg);
-      } finally {
-        markingNotifIdsRef.current.delete(notificationId);
-      }
-    },
-    [handleAuthOrError]
-  );
-
-  const handleSaveProfile = async (
-    payload: EmployeeProfileUpdatePayload
-  ): Promise<string | null> => {
-    try {
-      const updated = await updateEmployeeProfile(payload);
-      setProfile((prev) => ({ ...prev, ...updated }));
-      return null;
-    } catch (err) {
-      return (
-        handleAuthOrError(err, "Unable to update employee profile.") ?? null
-      );
-    }
-  };
-
-  const dashboardUser = {
-    initials: getInitials(profile.full_name),
-    name: profile.full_name,
-    roleLabel: "Support Specialist",
-  };
-
-  const handleGenerateAiSuggestion = async (ticketId: string) => {
-    setIsGeneratingAi(true);
-    setActionError(null);
-    try {
-      const ctx = await fetchEmployeeTicketAiContext(ticketId, true);
-      setTicketContext(ctx);
-    } catch (err) {
-      const msg = handleAuthOrError(
-        err,
-        "Unable to generate AI copilot suggestion."
-      );
-      if (msg) setActionError(msg);
-    } finally {
-      setIsGeneratingAi(false);
-    }
+  const handleApplyResolution = (ticketId: string, editedReply: string) => {
+    setTickets((prev) =>
+      prev.map((t) =>
+        t.id === ticketId
+          ? { ...t, status: "Resolved", slaTimer: "Met", draftReply: editedReply }
+          : t
+      )
+    );
+    const newActivity: EmployeeActivityItem = {
+      id: `act-${activity.length + 1}`,
+      type: "resolved",
+      ticketId,
+      description: "resolved using AI-assisted reply.",
+      actor: `By ${user.name}`,
+      timestamp: "Just now",
+    };
+    setActivity((prev) => [newActivity, ...prev]);
+    toast.success(`Resolution applied to ${ticketId}`);
   };
 
   return (
@@ -404,6 +287,8 @@ function EmployeeDashboardContent({
         </span>
       }
     >
+      <LiveQueuePanel />
+
       <EmployeeSummaryCards
         pendingCount={activeCount}
         resolvedCount={resolvedCount}

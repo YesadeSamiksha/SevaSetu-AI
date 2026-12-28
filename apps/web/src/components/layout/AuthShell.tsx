@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { motion } from "motion/react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 interface AuthShellProps {
@@ -34,9 +37,14 @@ export function AuthShell({
       </header>
 
       <main className="w-full max-w-md mx-auto">
-        <div className="bg-surface border border-border rounded-md p-6 sm:p-8 flex flex-col gap-6">
+        <motion.div
+          initial={{ opacity: 0, y: 14, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: "spring", stiffness: 320, damping: 28 }}
+          className="bg-surface border border-border rounded-md p-6 sm:p-8 flex flex-col gap-6 shadow-sm"
+        >
           {children}
-        </div>
+        </motion.div>
       </main>
 
       <footer className="max-w-7xl w-full mx-auto text-center">

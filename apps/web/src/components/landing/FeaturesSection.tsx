@@ -1,3 +1,6 @@
+"use client";
+
+import { motion } from "motion/react";
 import {
   AudioLines,
   CheckCircle2,
@@ -57,7 +60,13 @@ export function FeaturesSection() {
   return (
     <section id="features" className="py-16 lg:py-20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-10">
-        <div className="max-w-2xl flex flex-col gap-3">
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.25 }}
+          transition={{ duration: 0.4 }}
+          className="max-w-2xl flex flex-col gap-3"
+        >
           <h2 className="font-headline text-headline-lg text-dark-text text-balance">
             Built for clarity at every stage of support
           </h2>
@@ -66,11 +75,20 @@ export function FeaturesSection() {
             complaints, resolves routine requests, and equips agents with
             verified context.
           </p>
-        </div>
+        </motion.div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
-          {features.map((feature) => (
-            <FeatureCard key={feature.title} {...feature} />
+          {features.map((feature, idx) => (
+            <motion.div
+              key={feature.title}
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.35, delay: idx * 0.06 }}
+              className="flex"
+            >
+              <FeatureCard {...feature} />
+            </motion.div>
           ))}
         </div>
       </div>

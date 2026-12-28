@@ -502,6 +502,17 @@ async def customer_ai_chat_intake(
         payload.spoken_language or current_user.spoken_language
     ).strip()
 
+    # Fail fast only when no ticket exists yet so we never create duplicate orphan tickets.
+    if payload.ticket_id is None:
+        active_key = getattr(getattr(chat_service, "_client", None), "api_key", None)
+        if active_key is None:
+            active_key = getattr(getattr(chat_service, "_client", None), "_api_key", None)
+        if active_key is not None and not str(active_key).strip():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="AI assistant is not configured yet. Please add a Sarvam API key to enable live replies.",
+            )
+
     if payload.ticket_id is not None:
         ticket = await _get_owned_ticket(
             payload.ticket_id, current_user.id, ticket_repo
@@ -579,8 +590,12 @@ async def customer_ai_chat_intake(
 
     history = [
         ChatMessageInput(
-            role="assistant" if m.sender_role == SenderRole.AI else "user",
-            content=m.original_text,
+            role="assistant" if m.sender_role in {SenderRole.AI, SenderRole.EMPLOYEE} else "user",
+            content=(
+                f"[Support Agent] {m.original_text}"
+                if m.sender_role == SenderRole.EMPLOYEE
+                else m.original_text
+            ),
         )
         for m in history_source
     ]
@@ -592,8 +607,8 @@ async def customer_ai_chat_intake(
         f"- Status: {ticket.status.value}\n"
         f"- Category: {ticket.category}\n"
         f"- Order Reference: {ticket.order_ref or 'Not provided'}\n"
-        f"- Customer Input/Spoken Language: {spoken_language}\n"
-        f"- Required Response Language: {language}"
+        f"- Customer Preferred Language: {language}\n"
+        f"- Reply clearly in concise English (under 900 characters) so the translation layer can localize cleanly if needed."
     )
 
     try:
@@ -604,18 +619,24 @@ async def customer_ai_chat_intake(
         reply_text = chat_result.content
         translated_text: str | None = None
 
-        if language.lower() not in {"en", "en-in"} and chat_result.content.isascii():
+        if language.lower() not in {"en", "en-in"}:
+            source_for_translation = chat_result.content[:950]
             translation = await translation_service.translate(
-                text=chat_result.content,
+                text=source_for_translation,
                 target_language=language,
                 source_language="en",
             )
             translated_text = translation.translated_text
             reply_text = translation.translated_text
     except SarvamServiceError as exc:
+        detail = (
+            "AI assistant is temporarily unavailable. Please try again shortly."
+            if "SARVAM_API_KEY" in exc.message
+            else exc.message
+        )
         raise HTTPException(
             status_code=exc.status_code,
-            detail=exc.message,
+            detail=detail,
         ) from exc
 
     persisted_ai = await message_repo.create(

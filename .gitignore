@@ -59,3 +59,11 @@ stitch-export/
 # Stitch exports and design previews
 **/stitch-reference/
 **/stitch-export/
+
+# Local-only demo credentials & setup notes (keep locally, never push)
+LOCAL_DEMO_README.md
+
+# Local UI audit screenshots (keep locally, never push)
+screenshots/
+
+

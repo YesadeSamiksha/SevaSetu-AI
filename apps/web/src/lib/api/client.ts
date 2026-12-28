@@ -24,7 +24,10 @@ function extractErrorMessage(payload: unknown, fallback: string): string {
   if (Array.isArray(detail) && detail.length > 0) {
     const first = detail[0] as { msg?: unknown; loc?: unknown };
     if (typeof first?.msg === "string") {
-      return first.msg;
+      const field = Array.isArray(first.loc)
+        ? String(first.loc[first.loc.length - 1] ?? "")
+        : "";
+      return field && field !== "body" ? `${field}: ${first.msg}` : first.msg;
     }
   }
   return fallback;
@@ -43,8 +46,10 @@ export async function apiRequest<T>(
   const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal, ...fetchOptions } =
     options;
   const url = `${getApiBaseUrl()}${path}`;
-  const headers = new Headers(fetchOptions.headers);
-  if (fetchOptions.body && !headers.has("Content-Type")) {
+  const headers = new Headers(options.headers);
+  const isFormData =
+    typeof FormData !== "undefined" && options.body instanceof FormData;
+  if (options.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 

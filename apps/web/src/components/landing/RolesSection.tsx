@@ -4,16 +4,16 @@ const roles = [
   {
     badge: "For Customers",
     badgeClass: "bg-primary-container text-on-primary-container",
-    title: "Customer Portal",
+    title: "Customer Chat Widget",
     description:
-      "A calm, accessible self-service portal where customers chat or speak with multilingual AI, raise complaints, and track resolution status.",
+      "Drop a 1-line script onto any website. Customers just enter Name & Email—no login required—to chat, speak, and track tickets in 5 languages.",
     capabilities: [
-      "Multilingual AI chat & voice support",
-      "Real-time complaint status & notifications",
-      "Direct specialist responses in ticket history",
+      "No-login Name & Email auto-remember",
+      "Multilingual AI chat & live voice STT",
+      "Embeddable on any site via widget.js",
     ],
-    href: "/customer/dashboard",
-    ctaLabel: "Open Customer Portal",
+    href: "/widget",
+    ctaLabel: "Try Live Widget (No Login)",
   },
   {
     badge: "For Support Teams",

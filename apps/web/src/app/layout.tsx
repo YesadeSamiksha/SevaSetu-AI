@@ -1,5 +1,13 @@
 import type { Metadata } from "next";
-import { Lato, Red_Hat_Text, Source_Code_Pro } from "next/font/google";
+import {
+  Lato,
+  Noto_Sans_Bengali,
+  Noto_Sans_Devanagari,
+  Noto_Sans_Tamil,
+  Red_Hat_Text,
+  Source_Code_Pro,
+} from "next/font/google";
+import { Toaster } from "sonner";
 import "./globals.css";
 
 const redHatText = Red_Hat_Text({
@@ -20,6 +28,24 @@ const sourceCodePro = Source_Code_Pro({
   weight: ["500"],
 });
 
+const notoDevanagari = Noto_Sans_Devanagari({
+  variable: "--font-noto-devanagari",
+  subsets: ["devanagari"],
+  weight: ["400", "500", "700"],
+});
+
+const notoTamil = Noto_Sans_Tamil({
+  variable: "--font-noto-tamil",
+  subsets: ["tamil"],
+  weight: ["400", "500", "700"],
+});
+
+const notoBengali = Noto_Sans_Bengali({
+  variable: "--font-noto-bengali",
+  subsets: ["bengali"],
+  weight: ["400", "500", "700"],
+});
+
 export const metadata: Metadata = {
   title: "Seva Setu AI — From Customer Complaints to Intelligent Resolutions",
   description:
@@ -34,10 +60,11 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${redHatText.variable} ${lato.variable} ${sourceCodePro.variable} h-full antialiased`}
+      className={`${redHatText.variable} ${lato.variable} ${sourceCodePro.variable} ${notoDevanagari.variable} ${notoTamil.variable} ${notoBengali.variable} h-full antialiased`}
     >
       <body className="min-h-screen flex flex-col bg-background text-on-background font-body">
         {children}
+        <Toaster position="top-right" richColors closeButton />
       </body>
     </html>
   );

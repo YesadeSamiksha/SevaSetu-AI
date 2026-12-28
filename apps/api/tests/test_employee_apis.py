@@ -19,6 +19,7 @@ from app.main import app
 from app.models.audit_log import AuditLogCreate, AuditLogDocument
 from app.models.internal_note import InternalNoteCreate, InternalNoteDocument
 from app.models.message import MessageChannel, MessageDocument, SenderRole
+from app.models.notification import NotificationCreate, NotificationDocument
 from app.models.ticket import (
     TicketDocument,
     TicketPriority,
@@ -122,6 +123,53 @@ class MockTicketRepo:
             and (priority is None or t.priority == priority)
         )
 
+    async def list_employee_queue(
+        self,
+        employee_id: str,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        include_unassigned: bool = True,
+        skip: int = 0,
+        limit: int = 20,
+    ) -> list[TicketDocument]:
+        matched = [
+            t
+            for t in reversed(list(self.tickets.values()))
+            if (
+                t.assigned_employee_id == employee_id
+                or (
+                    include_unassigned
+                    and t.assigned_employee_id is None
+                    and t.status == TicketStatus.OPEN
+                )
+            )
+            and (status is None or t.status == status)
+            and (priority is None or t.priority == priority)
+        ]
+        return matched[skip : skip + limit]
+
+    async def count_employee_queue(
+        self,
+        employee_id: str,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        include_unassigned: bool = True,
+    ) -> int:
+        return sum(
+            1
+            for t in self.tickets.values()
+            if (
+                t.assigned_employee_id == employee_id
+                or (
+                    include_unassigned
+                    and t.assigned_employee_id is None
+                    and t.status == TicketStatus.OPEN
+                )
+            )
+            and (status is None or t.status == status)
+            and (priority is None or t.priority == priority)
+        )
+
     async def update(
         self, ticket_id: str, payload: TicketUpdate
     ) -> TicketDocument | None:
@@ -205,8 +253,23 @@ class MockAuditRepo:
         return [a for a in self.logs if a.actor_id == actor_id][:limit]
 
 
-async def _noop_async(_payload: object) -> None:
-    return None
+class MockNotificationRepo:
+    def __init__(self) -> None:
+        self.notifications: list[NotificationDocument] = []
+
+    async def create(
+        self, payload: NotificationCreate
+    ) -> NotificationDocument:
+        doc = NotificationDocument(
+            id=str(ObjectId()),
+            user_id=payload.user_id,
+            message=payload.message,
+            notification_type=payload.notification_type,
+            is_read=payload.is_read,
+            created_at=utc_now(),
+        )
+        self.notifications.insert(0, doc)
+        return doc
 
 
 @pytest.fixture
@@ -222,6 +285,7 @@ def employee_env(monkeypatch: pytest.MonkeyPatch):
     message_repo = MockMessageRepo()
     note_repo = MockInternalNoteRepo()
     audit_repo = MockAuditRepo()
+    notification_repo = MockNotificationRepo()
 
     emp1 = user_repo.seed("Priya Sharma", "priya@example.com", UserRole.EMPLOYEE)
     emp2 = user_repo.seed("Arjun Deshmukh", "arjun@example.com", UserRole.EMPLOYEE)
@@ -267,11 +331,7 @@ def employee_env(monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[get_message_repository] = lambda: message_repo
     app.dependency_overrides[get_internal_note_repository] = lambda: note_repo
     app.dependency_overrides[get_audit_repository] = lambda: audit_repo
-    app.dependency_overrides[get_notification_repository] = lambda: type(
-        "_Notifications",
-        (),
-        {"create": staticmethod(_capture_notification)},
-    )()
+    app.dependency_overrides[get_notification_repository] = lambda: notification_repo
 
     with TestClient(app) as client:
         yield {
@@ -284,7 +344,7 @@ def employee_env(monkeypatch: pytest.MonkeyPatch):
             "ticket2": ticket2,
             "other_ticket": other_ticket,
             "audit_repo": audit_repo,
-            "notifications": notifications_list,
+            "notification_repo": notification_repo,
         }
 
     app.dependency_overrides.clear()
@@ -379,7 +439,10 @@ def test_employee_status_transitions_and_audit(employee_env) -> None:
         json={"status": "in_progress"},
     )
     assert bad_reopen.status_code == 400
-    assert len(audit_repo.logs) == 2
+    assert len(audit_repo.logs) == 3
+    status_logs = [a for a in audit_repo.logs if a.action_type == "ticket_status_updated"]
+    assert len(status_logs) == 2
+    assert len(employee_env["notification_repo"].notifications) == 1
 
 
 def test_internal_notes_privacy_and_isolation(employee_env) -> None:

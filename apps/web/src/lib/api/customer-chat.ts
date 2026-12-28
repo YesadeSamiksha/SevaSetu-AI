@@ -58,100 +58,24 @@ export async function fetchTicketMessages(
   );
 }
 
-export interface VoiceTranscribeApiResponse {
+export interface VoiceTranscribeResponse {
   transcript: string;
-  detected_language: string | null;
-  model: string;
+  detected_language?: string | null;
+  model?: string | null;
 }
 
 export async function transcribeCustomerVoice(
   audioBlob: Blob,
-  filename: string,
   languageCode?: string
-): Promise<VoiceTranscribeApiResponse> {
-  const token = getAuthToken();
-  if (!token) {
-    throw new ApiError("Your session has expired. Please sign in again.", 401);
-  }
-  const baseUrl =
-    process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, "") ||
-    "http://localhost:8000";
-
+): Promise<VoiceTranscribeResponse> {
   const formData = new FormData();
-  formData.append("file", audioBlob, filename);
+  formData.append("file", audioBlob, "recording.webm");
   if (languageCode) {
     formData.append("language_code", languageCode);
   }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30_000);
-  try {
-    const res = await fetch(`${baseUrl}/api/v1/customer/voice/transcribe`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-      signal: controller.signal,
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) {
-      const detail =
-        data && typeof data === "object" && "detail" in data
-          ? String((data as { detail: unknown }).detail)
-          : `Voice transcription failed (${res.status}).`;
-      throw new ApiError(detail, res.status);
-    }
-    return data as VoiceTranscribeApiResponse;
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw new ApiError("Voice transcription timed out. Please try again.", 0);
-    }
-    throw new ApiError("Unable to reach voice transcription service.", 0);
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-export async function speakCustomerText(
-  text: string,
-  languageCode: string
-): Promise<Blob> {
-  const token = getAuthToken();
-  if (!token) {
-    throw new ApiError("Your session has expired. Please sign in again.", 401);
-  }
-  const baseUrl =
-    process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, "") ||
-    "http://localhost:8000";
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30_000);
-  try {
-    const res = await fetch(`${baseUrl}/api/v1/customer/voice/speak`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ text, language_code: languageCode }),
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => null);
-      const detail =
-        data && typeof data === "object" && "detail" in data
-          ? String((data as { detail: unknown }).detail)
-          : `Speech synthesis failed (${res.status}).`;
-      throw new ApiError(detail, res.status);
-    }
-    return await res.blob();
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw new ApiError("Speech synthesis timed out. Please try again.", 0);
-    }
-    throw new ApiError("Unable to reach speech synthesis service.", 0);
-  } finally {
-    clearTimeout(timeoutId);
-  }
+  return apiRequest<VoiceTranscribeResponse>("/api/v1/customer/voice/transcribe", {
+    method: "POST",
+    headers: authHeaders(),
+    body: formData,
+  });
 }
