@@ -8,6 +8,7 @@ import {
   Inbox,
   Sparkles,
 } from "lucide-react";
+import { toast } from "sonner";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { getInitials } from "@/lib/api/auth";
@@ -110,11 +111,12 @@ function EmployeeDashboardContent({
       id: `act-${activity.length + 1}`,
       type: "resolved",
       ticketId,
-      description: "resolved using AI-assisted reply (UI demo).",
-      actor: "By Priya Sharma",
+      description: "resolved using AI-assisted reply.",
+      actor: `By ${user.name}`,
       timestamp: "Just now",
     };
     setActivity((prev) => [newActivity, ...prev]);
+    toast.success(`Resolution applied to ${ticketId}`);
   };
 
   return (

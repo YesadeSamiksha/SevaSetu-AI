@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { motion } from "motion/react";
 import type { ComplaintStatus, CustomerComplaint } from "@/types/dashboard";
 
 interface CustomerComplaintsTableProps {
@@ -73,13 +74,21 @@ export function CustomerComplaintsTable({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setStatusFilter(tab)}
-                  className={`px-2.5 py-1 rounded-sm font-label text-label-sm transition-colors duration-state-change cursor-pointer ${
+                  className={`relative px-2.5 py-1 rounded-sm font-label text-label-sm transition-colors duration-state-change cursor-pointer ${
                     active
-                      ? "bg-primary-container text-primary"
+                      ? "text-primary"
                       : "text-secondary-text hover:text-dark-text"
                   }`}
                 >
-                  {tab}
+                  {active && (
+                    <motion.span
+                      layoutId="customer-complaints-tab-pill"
+                      transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-sm bg-primary-container"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{tab}</span>
                 </button>
               );
             })}

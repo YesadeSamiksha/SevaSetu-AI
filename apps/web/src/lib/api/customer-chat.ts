@@ -56,3 +56,25 @@ export async function fetchTicketMessages(
     }
   );
 }
+
+export interface VoiceTranscribeResponse {
+  transcript: string;
+  language_code?: string | null;
+  model?: string | null;
+}
+
+export async function transcribeCustomerVoice(
+  audioBlob: Blob,
+  languageCode?: string
+): Promise<VoiceTranscribeResponse> {
+  const formData = new FormData();
+  formData.append("file", audioBlob, "recording.webm");
+  if (languageCode) {
+    formData.append("language_code", languageCode);
+  }
+  return apiRequest<VoiceTranscribeResponse>("/api/v1/customer/voice/transcribe", {
+    method: "POST",
+    headers: authHeaders(),
+    body: formData,
+  });
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "motion/react";
 import type {
   EmployeeTicket,
   TicketPriority,
@@ -68,26 +69,42 @@ export function EmployeeTicketQueue({
             role="tab"
             aria-selected={activeTab === "pending"}
             onClick={() => onTabChange("pending")}
-            className={`px-3 py-1 rounded-sm font-label text-label-md transition-colors duration-state-change cursor-pointer ${
+            className={`relative px-3 py-1 rounded-sm font-label text-label-md transition-colors duration-state-change cursor-pointer ${
               activeTab === "pending"
-                ? "bg-primary-container text-primary"
+                ? "text-primary"
                 : "text-secondary-text hover:text-dark-text"
             }`}
           >
-            Pending ({pendingCountLabel})
+            {activeTab === "pending" && (
+              <motion.span
+                layoutId="employee-queue-tab-pill"
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-sm bg-primary-container"
+                aria-hidden="true"
+              />
+            )}
+            <span className="relative z-10">Pending ({pendingCountLabel})</span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "resolved"}
             onClick={() => onTabChange("resolved")}
-            className={`px-3 py-1 rounded-sm font-label text-label-md transition-colors duration-state-change cursor-pointer ${
+            className={`relative px-3 py-1 rounded-sm font-label text-label-md transition-colors duration-state-change cursor-pointer ${
               activeTab === "resolved"
-                ? "bg-primary-container text-primary"
+                ? "text-primary"
                 : "text-secondary-text hover:text-dark-text"
             }`}
           >
-            Resolved ({resolvedCountLabel})
+            {activeTab === "resolved" && (
+              <motion.span
+                layoutId="employee-queue-tab-pill"
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-sm bg-primary-container"
+                aria-hidden="true"
+              />
+            )}
+            <span className="relative z-10">Resolved ({resolvedCountLabel})</span>
           </button>
         </div>
       </div>

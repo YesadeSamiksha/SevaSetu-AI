@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -64,6 +64,7 @@ export default function CustomerDashboardPage() {
     <AuthGuard requiredRole="customer">
       {(authUser) => (
         <CustomerDashboardContent
+          userId={authUser.id}
           user={{
             initials: getInitials(authUser.full_name),
             name: authUser.full_name,
@@ -75,13 +76,16 @@ export default function CustomerDashboardPage() {
   );
 }
 
-const ACTIVE_CHAT_TICKET_KEY = "sevasetu_active_chat_ticket_id";
+const ACTIVE_CHAT_TICKET_KEY_PREFIX = "sevasetu_active_chat_ticket_id";
 
 function CustomerDashboardContent({
+  userId,
   user,
 }: {
+  userId: string;
   user: { initials: string; name: string; roleLabel: string };
 }) {
+  const storageKey = `${ACTIVE_CHAT_TICKET_KEY_PREFIX}:${userId}`;
   const [activeNavId, setActiveNavId] = useState("home");
   const [language, setLanguage] = useState<LanguageCode>("en");
   const [complaints] = useState<CustomerComplaint[]>(
@@ -89,11 +93,12 @@ function CustomerDashboardContent({
   );
   const [selectedComplaint, setSelectedComplaint] =
     useState<CustomerComplaint | null>(null);
-  const [activeTicketId, setActiveTicketId] = useState<string | null>(() =>
-    typeof window !== "undefined"
-      ? window.sessionStorage.getItem(ACTIVE_CHAT_TICKET_KEY)
-      : null
-  );
+  const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveTicketId(window.sessionStorage.getItem(storageKey));
+  }, [storageKey]);
+
   const [chatState, setChatState] = useState<{
     open: boolean;
     topic?: string;
@@ -103,9 +108,9 @@ function CustomerDashboardContent({
     setActiveTicketId(nextId);
     if (typeof window === "undefined") return;
     if (nextId) {
-      window.sessionStorage.setItem(ACTIVE_CHAT_TICKET_KEY, nextId);
+      window.sessionStorage.setItem(storageKey, nextId);
     } else {
-      window.sessionStorage.removeItem(ACTIVE_CHAT_TICKET_KEY);
+      window.sessionStorage.removeItem(storageKey);
     }
   };
 

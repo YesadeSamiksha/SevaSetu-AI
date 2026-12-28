@@ -1,3 +1,6 @@
+"use client";
+
+import { motion } from "motion/react";
 import type { TicketCategoryShare } from "@/types/dashboard";
 
 interface TicketCategoryCardProps {
@@ -17,7 +20,7 @@ export function TicketCategoryCard({ categories }: TicketCategoryCardProps) {
       </div>
 
       <div className="flex flex-col gap-4">
-        {categories.map((cat) => (
+        {categories.map((cat, idx) => (
           <div key={cat.label} className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <span className="font-body text-body-sm text-dark-text">
@@ -28,9 +31,11 @@ export function TicketCategoryCard({ categories }: TicketCategoryCardProps) {
               </span>
             </div>
             <div className="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
-              <div
+              <motion.div
+                initial={{ width: 0 }}
+                animate={{ width: `${cat.percentage}%` }}
+                transition={{ duration: 0.7, delay: idx * 0.1, ease: "easeOut" }}
                 className={`h-full rounded-full ${cat.barClass}`}
-                style={{ width: `${cat.percentage}%` }}
               />
             </div>
           </div>

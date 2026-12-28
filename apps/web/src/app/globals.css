@@ -60,11 +60,11 @@
   --radius-full: 9999px;
 
   /* Fonts */
-  --font-display: var(--font-red-hat-text), sans-serif;
-  --font-headline: var(--font-red-hat-text), sans-serif;
-  --font-title: var(--font-lato), sans-serif;
-  --font-body: var(--font-lato), sans-serif;
-  --font-label: var(--font-lato), sans-serif;
+  --font-display: var(--font-red-hat-text), var(--font-noto-devanagari), var(--font-noto-tamil), var(--font-noto-bengali), sans-serif;
+  --font-headline: var(--font-red-hat-text), var(--font-noto-devanagari), var(--font-noto-tamil), var(--font-noto-bengali), sans-serif;
+  --font-title: var(--font-lato), var(--font-noto-devanagari), var(--font-noto-tamil), var(--font-noto-bengali), sans-serif;
+  --font-body: var(--font-lato), var(--font-noto-devanagari), var(--font-noto-tamil), var(--font-noto-bengali), sans-serif;
+  --font-label: var(--font-lato), var(--font-noto-devanagari), var(--font-noto-tamil), var(--font-noto-bengali), sans-serif;
   --font-mono: var(--font-source-code-pro), monospace;
 
   /* Typography Scale */
@@ -146,4 +146,67 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   overflow-x: hidden;
+}
+
+@keyframes sevasetu-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes sevasetu-waveform {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes sevasetu-pulse-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--color-surface-subtle) 25%,
+    #e2e8f0 50%,
+    var(--color-surface-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: sevasetu-shimmer 1.5s ease-in-out infinite;
+}
+
+.animate-waveform-bar {
+  animation: sevasetu-waveform 0.9s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.animate-pulse-ring {
+  animation: sevasetu-pulse-ring 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .skeleton-shimmer,
+  .animate-waveform-bar,
+  .animate-pulse-ring {
+    animation: none !important;
+  }
 }

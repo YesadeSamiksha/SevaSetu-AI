@@ -46,7 +46,11 @@ export function EmployeeSummaryCards({
           <p className="font-label text-label-md text-secondary-text">
             Next SLA Deadline
           </p>
-          <p className="font-mono text-headline-md text-error tabular-nums mt-1">
+          <p
+            className={`font-mono text-headline-md tabular-nums mt-1 ${
+              nextSlaTimer === "Met" ? "text-accent-text" : "text-error"
+            }`}
+          >
             {nextSlaTimer}
           </p>
         </div>

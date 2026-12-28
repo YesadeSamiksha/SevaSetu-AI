@@ -1,3 +1,6 @@
+"use client";
+
+import { motion } from "motion/react";
 import {
   ArrowRight,
   BarChart2,
@@ -47,7 +50,13 @@ export function HowItWorksSection() {
       className="bg-surface border-y border-border py-16 lg:py-20"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-10">
-        <div className="max-w-2xl flex flex-col gap-3">
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.25 }}
+          transition={{ duration: 0.4 }}
+          className="max-w-2xl flex flex-col gap-3"
+        >
           <h2 className="font-headline text-headline-lg text-dark-text">
             How It Works
           </h2>
@@ -55,13 +64,18 @@ export function HowItWorksSection() {
             A structured resolution pipeline that keeps customers informed and
             teams focused.
           </p>
-        </div>
+        </motion.div>
 
         <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-stretch">
           {steps.map(({ icon: Icon, iconColor, title, description }, index) => (
-            <div
+            <motion.div
               key={title}
-              className="bg-background border border-border rounded-md p-5 flex flex-col gap-2"
+              initial={{ opacity: 0, y: 18 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.35, delay: index * 0.08 }}
+              whileHover={{ y: -3 }}
+              className="bg-background border border-border rounded-md p-5 flex flex-col gap-2 hover:border-primary/40 transition-colors"
             >
               <div className="flex items-center justify-between">
                 <Icon className={`h-5 w-5 ${iconColor}`} aria-hidden="true" />
@@ -76,7 +90,7 @@ export function HowItWorksSection() {
               <p className="font-body text-body-sm text-secondary-text">
                 {description}
               </p>
-            </div>
+            </motion.div>
           ))}
         </div>
       </div>

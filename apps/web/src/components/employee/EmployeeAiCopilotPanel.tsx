@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { motion } from "motion/react";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type { EmployeeTicket } from "@/types/dashboard";
@@ -20,7 +21,13 @@ export function EmployeeAiCopilotPanel({
   const isResolved = ticket.status === "Resolved";
 
   return (
-    <aside id="ai-panel" className="xl:col-span-5 flex flex-col gap-4">
+    <motion.aside
+      id="ai-panel"
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.28, ease: "easeOut" }}
+      className="xl:col-span-5 flex flex-col gap-4"
+    >
       {/* AI-Generated Complaint Summary Panel */}
       <article className="bg-surface border border-border rounded-md p-5 flex flex-col gap-3">
         <header className="flex items-center justify-between gap-2 pb-3 border-b border-border">
@@ -145,6 +152,6 @@ export function EmployeeAiCopilotPanel({
           </footer>
         )}
       </article>
-    </aside>
+    </motion.aside>
   );
 }
