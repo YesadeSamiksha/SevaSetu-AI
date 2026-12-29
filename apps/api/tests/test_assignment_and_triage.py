@@ -121,6 +121,48 @@ class _RepoTickets:
             )
         )
 
+    async def list_employee_queue(
+        self,
+        employee_id: str,
+        status=None,
+        priority=None,
+        include_unassigned: bool = True,
+        skip: int = 0,
+        limit: int = 20,
+    ) -> list[TicketDocument]:
+        rows = [
+            t
+            for t in self.items.values()
+            if (
+                t.assigned_employee_id == employee_id
+                or (
+                    include_unassigned
+                    and t.assigned_employee_id is None
+                    and t.status == TicketStatus.OPEN
+                )
+            )
+            and (status is None or t.status == status)
+            and (priority is None or t.priority == priority)
+        ]
+        return rows[skip : skip + limit]
+
+    async def count_employee_queue(
+        self,
+        employee_id: str,
+        status=None,
+        priority=None,
+        include_unassigned: bool = True,
+    ) -> int:
+        return len(
+            await self.list_employee_queue(
+                employee_id,
+                status=status,
+                priority=priority,
+                include_unassigned=include_unassigned,
+                limit=500,
+            )
+        )
+
     async def count_all(self, assigned_employee_id: str | None = None, status=None) -> int:
         return sum(
             1

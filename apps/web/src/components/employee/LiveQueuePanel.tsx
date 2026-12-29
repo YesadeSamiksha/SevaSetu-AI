@@ -6,6 +6,7 @@ import {
   Bot,
   CheckCircle2,
   Headset,
+  Lock,
   RefreshCw,
   Send,
   Sparkles,
@@ -16,12 +17,15 @@ import { Button } from "@/components/ui/Button";
 import { ApiError } from "@/lib/api/client";
 import type { BackendChatMessage } from "@/lib/api/customer-chat";
 import {
+  createEmployeeInternalNote,
   fetchEmployeeAiContext,
+  fetchEmployeeInternalNotes,
   fetchEmployeeTicketMessages,
   fetchEmployeeTickets,
   sendEmployeeTicketReply,
   updateEmployeeTicketStatus,
   type BackendTicket,
+  type EmployeeInternalNote,
 } from "@/lib/api/employee";
 
 function statusTone(status: BackendTicket["status"]): string {
@@ -47,6 +51,10 @@ export function LiveQueuePanel() {
   const [isSending, setIsSending] = useState(false);
   const [isDrafting, setIsDrafting] = useState(false);
   const [isResolving, setIsResolving] = useState(false);
+  const [notes, setNotes] = useState<EmployeeInternalNote[]>([]);
+  const [notesBlockedHint, setNotesBlockedHint] = useState<string | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const [isAddingNote, setIsAddingNote] = useState(false);
 
   const loadTickets = useCallback(async (quiet = false) => {
     if (!quiet) setIsRefreshing(true);
@@ -73,18 +81,42 @@ export function LiveQueuePanel() {
     }
   }, []);
 
+  const loadNotes = useCallback(async (ticketId: string) => {
+    try {
+      const res = await fetchEmployeeInternalNotes(ticketId);
+      setNotes(res);
+      setNotesBlockedHint(null);
+    } catch (err) {
+      setNotes([]);
+      if (err instanceof ApiError && err.status === 403) {
+        setNotesBlockedHint("Send a reply to claim this ticket before adding internal notes.");
+      } else {
+        setNotesBlockedHint(null);
+      }
+    }
+  }, []);
+
   useEffect(() => {
-    void loadTickets();
+    const boot = setTimeout(() => void loadTickets(), 0);
     const interval = setInterval(() => void loadTickets(true), 6000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(boot);
+      clearInterval(interval);
+    };
   }, [loadTickets]);
 
   useEffect(() => {
     if (!selectedId) return;
-    void loadMessages(selectedId);
+    const boot = setTimeout(() => {
+      void loadMessages(selectedId);
+      void loadNotes(selectedId);
+    }, 0);
     const interval = setInterval(() => void loadMessages(selectedId), 6000);
-    return () => clearInterval(interval);
-  }, [selectedId, loadMessages]);
+    return () => {
+      clearTimeout(boot);
+      clearInterval(interval);
+    };
+  }, [selectedId, loadMessages, loadNotes]);
 
   const selectedTicket = tickets.find((t) => t.id === selectedId) ?? null;
 
@@ -97,11 +129,28 @@ export function LiveQueuePanel() {
       setReplyText("");
       toast.success(`Reply sent to ${selectedTicket.ticket_code} (live in widget)`);
       await loadMessages(selectedTicket.id);
+      await loadNotes(selectedTicket.id);
       await loadTickets(true);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Failed to send reply");
     } finally {
       setIsSending(false);
+    }
+  };
+
+  const handleAddInternalNote = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedTicket || !noteText.trim() || isAddingNote) return;
+    setIsAddingNote(true);
+    try {
+      await createEmployeeInternalNote(selectedTicket.id, noteText.trim());
+      setNoteText("");
+      toast.success("Internal note saved (employee-only)");
+      await loadNotes(selectedTicket.id);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Failed to add internal note");
+    } finally {
+      setIsAddingNote(false);
     }
   };
 
@@ -228,7 +277,7 @@ export function LiveQueuePanel() {
           </div>
 
           {/* Live thread & reply box */}
-          <div className="lg:col-span-7 flex flex-col max-h-[380px]">
+          <div className="lg:col-span-7 flex flex-col max-h-[540px]">
             {selectedTicket && (
               <>
                 <div className="px-4 py-2.5 bg-background border-b border-border flex flex-wrap items-center justify-between gap-2">
@@ -337,6 +386,71 @@ export function LiveQueuePanel() {
                     <span>Send</span>
                   </Button>
                 </form>
+
+                {/* Employee-Only Internal Notes */}
+                <div className="border-t border-border bg-background/60 p-3 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-label text-label-sm text-secondary-text">
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Internal Notes (Hidden from Customer)</span>
+                    </span>
+                    <span className="font-mono text-[11px] text-secondary-text tabular-nums">
+                      {notes.length}
+                    </span>
+                  </div>
+
+                  {notesBlockedHint ? (
+                    <p className="font-body text-[12px] text-secondary-text">
+                      {notesBlockedHint}
+                    </p>
+                  ) : (
+                    <>
+                      {notes.length > 0 && (
+                        <div className="max-h-24 overflow-y-auto flex flex-col gap-1.5">
+                          {notes.map((n) => (
+                            <div
+                              key={n.id}
+                              className="px-2.5 py-1.5 rounded border border-border bg-surface text-[12px] text-dark-text"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-secondary-text mb-0.5">
+                                <span className="font-label">{n.author_name}</span>
+                                <span>
+                                  {new Date(n.created_at).toLocaleTimeString([], {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}
+                                </span>
+                              </div>
+                              <p className="whitespace-pre-wrap break-words">{n.note_text}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <form
+                        onSubmit={(e) => void handleAddInternalNote(e)}
+                        className="flex items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={noteText}
+                          onChange={(e) => setNoteText(e.target.value)}
+                          placeholder="Add internal note (hidden from customer)…"
+                          aria-label="Internal note"
+                          className="flex-1 min-w-0 px-3 py-1.5 rounded border border-border bg-surface text-dark-text font-body text-body-sm focus:border-primary focus:outline-none"
+                        />
+                        <Button
+                          type="submit"
+                          variant="secondary"
+                          size="sm"
+                          disabled={!noteText.trim() || isAddingNote}
+                        >
+                          <span>{isAddingNote ? "Saving…" : "Add Note"}</span>
+                        </Button>
+                      </form>
+                    </>
+                  )}
+                </div>
               </>
             )}
           </div>

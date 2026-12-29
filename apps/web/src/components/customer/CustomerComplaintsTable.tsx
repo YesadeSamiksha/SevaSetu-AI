@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { Search } from "lucide-react";
 import { motion } from "motion/react";
+import {
+  CUSTOMER_UI_EN,
+  type CustomerUiDictionary,
+} from "@/lib/i18n/customer-ui";
 import type { ComplaintStatus, CustomerComplaint } from "@/types/dashboard";
 
 interface CustomerComplaintsTableProps {

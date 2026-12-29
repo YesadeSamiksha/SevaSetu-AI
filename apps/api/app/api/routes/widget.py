@@ -1,15 +1,17 @@
 import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from pydantic import EmailStr
 from pymongo.errors import DuplicateKeyError
 
 from app.api.dependencies.ai import (
     get_chat_service,
+    get_sarvam_control_service,
     get_speech_service,
     get_translation_service,
 )
+from app.core.config import get_settings
 from app.api.dependencies.auth import get_user_repository
 from app.api.dependencies.repositories import (
     get_message_repository,
@@ -32,15 +34,27 @@ from app.schemas.widget import (
     WidgetIdentifyResponse,
 )
 from app.services.ai.chat import ChatService
+from app.services.ai.control import SarvamControlService
 from app.services.ai.exceptions import SarvamServiceError
 from app.services.ai.prompts import CUSTOMER_SUPPORT_SYSTEM_PROMPT
 from app.services.ai.schemas import ChatMessageInput
-from app.services.ai.speech import SpeechService
+from app.services.ai.speech import MAX_AUDIO_FILE_BYTES, SpeechService
 from app.services.ai.translation import TranslationService
 
 router = APIRouter(prefix="/api/v1/widget", tags=["Widget"])
 
 _ESCALATION_KEYWORDS = ("escalat", "human", "specialist", "agent", "manager")
+
+
+def _extract_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded:
+        first_ip = forwarded.split(",")[0].strip()
+        if first_ip:
+            return first_ip[:64]
+    if request.client and request.client.host:
+        return request.client.host[:64]
+    return "unknown"
 
 
 def _generate_ticket_code() -> str:
@@ -144,10 +158,21 @@ async def _create_ticket_with_unique_code(
 @router.post("/identify", response_model=WidgetIdentifyResponse)
 async def identify_widget_customer(
     payload: WidgetIdentifyRequest,
+    request: Request,
     user_repo: UserRepository = Depends(get_user_repository),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    control: SarvamControlService = Depends(get_sarvam_control_service),
 ) -> WidgetIdentifyResponse:
     """Identify an existing customer by email or create a guest customer record."""
+    client_ip = _extract_client_ip(request)
+    try:
+        await control.check_rate_limit(
+            user_id=f"widget_ip:{client_ip}",
+            operation="chat",
+            limit_override=max(20, get_settings().sarvam_widget_ip_rate_limit * 2),
+        )
+    except SarvamServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     customer, is_returning = await _get_or_create_widget_customer(
         full_name=payload.full_name,
         email=str(payload.email),
@@ -207,13 +232,25 @@ async def list_widget_ticket_messages(
 @router.post("/chat", response_model=WidgetChatResponse)
 async def widget_ai_chat(
     payload: WidgetChatRequest,
+    request: Request,
     user_repo: UserRepository = Depends(get_user_repository),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
     message_repo: MessageRepository = Depends(get_message_repository),
     chat_service: ChatService = Depends(get_chat_service),
     translation_service: TranslationService = Depends(get_translation_service),
+    control: SarvamControlService = Depends(get_sarvam_control_service),
 ) -> WidgetChatResponse:
     """No-login widget AI chat creating/reusing customer & ticket with live reply and translation."""
+    client_ip = _extract_client_ip(request)
+    try:
+        control.ensure_operation_enabled("chat")
+        await control.check_rate_limit(
+            user_id=f"widget_ip:{client_ip}",
+            operation="chat",
+            limit_override=get_settings().sarvam_widget_ip_rate_limit,
+        )
+    except SarvamServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     # Fail fast before creating guest accounts/tickets if AI key is missing.
     if payload.ticket_id is None:
         active_key = getattr(getattr(chat_service, "_client", None), "api_key", None)
@@ -369,12 +406,38 @@ async def widget_ai_chat(
 
 @router.post("/voice/transcribe", response_model=VoiceTranscribeResponse)
 async def transcribe_widget_voice(
+    request: Request,
     file: UploadFile = File(...),
     language_code: str | None = Form(default=None),
     speech_service: SpeechService = Depends(get_speech_service),
+    control: SarvamControlService = Depends(get_sarvam_control_service),
 ) -> VoiceTranscribeResponse:
     """Public speech-to-text transcription endpoint for the no-login widget."""
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit():
+        if int(content_length) > MAX_AUDIO_FILE_BYTES + 4096:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Audio file exceeds maximum size of 10 MB.",
+            )
+
+    client_ip = _extract_client_ip(request)
+    try:
+        control.ensure_operation_enabled("stt")
+        await control.check_rate_limit(
+            user_id=f"widget_ip:{client_ip}",
+            operation="stt",
+            limit_override=get_settings().sarvam_widget_ip_rate_limit,
+        )
+    except SarvamServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
     audio_bytes = await file.read()
+    if len(audio_bytes) > MAX_AUDIO_FILE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Audio file exceeds maximum size of 10 MB.",
+        )
     try:
         result = await speech_service.transcribe(
             audio_bytes=audio_bytes,

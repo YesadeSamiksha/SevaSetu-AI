@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     sarvam_translate_rate_limit: int = 120
     sarvam_stt_rate_limit: int = 15
     sarvam_tts_rate_limit: int = 20
+    sarvam_widget_ip_rate_limit: int = 10
     sarvam_daily_global_budget: int = 2000
     sarvam_daily_user_budget: int = 100
     sarvam_daily_chat_limit: int = 800

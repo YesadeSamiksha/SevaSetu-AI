@@ -454,3 +454,36 @@ def test_ops_usage_endpoint_returns_503_when_unconfigured(monkeypatch):
     r = client.get("/api/v1/ops/sarvam-usage", headers={"X-Sarvam-Ops-Token": "any"})
     assert r.status_code == 503
     get_settings.cache_clear()
+
+
+def test_widget_chat_per_ip_rate_limit_and_oversized_audio(monkeypatch):
+    monkeypatch.setenv("SARVAM_WIDGET_IP_RATE_LIMIT", "1")
+    monkeypatch.setenv("SARVAM_RATE_LIMIT_WINDOW_SECONDS", "60")
+    get_settings.cache_clear()
+
+    from app.api.dependencies.ai import get_sarvam_control_service
+
+    shared_control = SarvamControlService()
+    app.dependency_overrides[get_sarvam_control_service] = lambda: shared_control
+    client = TestClient(app)
+
+    try:
+        # First voice request exceeds 10 MB -> 413 before reaching Sarvam
+        big_audio = b"x" * (10 * 1024 * 1024 + 1)
+        r_big = client.post(
+            "/api/v1/widget/voice/transcribe",
+            files={"file": ("big.webm", big_audio, "audio/webm")},
+            headers={"X-Forwarded-For": "203.0.113.50"},
+        )
+        assert r_big.status_code == 413
+
+        # Second request from same IP hits per-IP rate limit (limit=1) -> 429
+        r_limit = client.post(
+            "/api/v1/widget/voice/transcribe",
+            files={"file": ("small.webm", b"", "audio/webm")},
+            headers={"X-Forwarded-For": "203.0.113.50"},
+        )
+        assert r_limit.status_code == 429
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()
