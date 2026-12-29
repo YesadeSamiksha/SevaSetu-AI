@@ -1,5 +1,4 @@
 import secrets
-from datetime import timedelta
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from pydantic import EmailStr
@@ -11,17 +10,26 @@ from app.api.dependencies.ai import (
     get_speech_service,
     get_translation_service,
 )
-from app.core.config import get_settings
 from app.api.dependencies.auth import get_user_repository
 from app.api.dependencies.repositories import (
+    get_audit_repository,
     get_message_repository,
     get_ticket_repository,
 )
+from app.core.config import get_settings
 from app.core.security import hash_password
-from app.db.serialization import utc_now
+from app.models.audit_log import AuditLogCreate
 from app.models.message import MessageChannel, MessageCreate, MessageDocument, SenderRole
-from app.models.ticket import TicketCreate, TicketDocument, TicketPriority, TicketStatus
-from app.models.user import PublicRegistrationRole, UserCreate, UserInDB
+from app.models.ticket import (
+    TicketCreate,
+    TicketDocument,
+    TicketPriority,
+    TicketStatus,
+    TicketUpdate,
+    compute_sla_deadline,
+)
+from app.models.user import PublicRegistrationRole, UserCreate, UserInDB, UserUpdate
+from app.repositories.audit_repository import AuditRepository
 from app.repositories.message_repository import MessageRepository
 from app.repositories.ticket_repository import TicketRepository
 from app.repositories.user_repository import UserRepository
@@ -40,10 +48,31 @@ from app.services.ai.prompts import CUSTOMER_SUPPORT_SYSTEM_PROMPT
 from app.services.ai.schemas import ChatMessageInput
 from app.services.ai.speech import MAX_AUDIO_FILE_BYTES, SpeechService
 from app.services.ai.translation import TranslationService
+from app.services.ai.triage import _deterministic_fallback
 
 router = APIRouter(prefix="/api/v1/widget", tags=["Widget"])
 
 _ESCALATION_KEYWORDS = ("escalat", "human", "specialist", "agent", "manager")
+_URGENT_KEYWORDS = (
+    "urgent",
+    "fraud",
+    "legal",
+    "charged twice",
+    "double charge",
+    "paise kat",
+    "stuck",
+    "scam",
+)
+_HIGH_KEYWORDS = (
+    "refund",
+    "damaged",
+    "missing",
+    "broken",
+    "warranty",
+    "late",
+    "delay",
+)
+_LOW_KEYWORDS = ("question", "info", "general", "how to", "inquiry")
 
 
 def _extract_client_ip(request: Request) -> str:
@@ -66,11 +95,43 @@ def _needs_human_escalation(user_text: str, ai_text: str) -> bool:
     return any(keyword in combined for keyword in _ESCALATION_KEYWORDS)
 
 
+def _infer_widget_triage(
+    message: str, preferred_category: str | None = None
+) -> tuple[str, TicketPriority]:
+    """Infer smart category and priority from widget message using keyword rules + triage fallback."""
+    cleaned = message.strip()
+    text = cleaned.lower()
+    fallback = _deterministic_fallback(
+        title=cleaned[:80] or "Support inquiry",
+        description=cleaned,
+        preferred_category=preferred_category,
+    )
+    category = (
+        preferred_category.strip()
+        if preferred_category and preferred_category.strip() and preferred_category.strip().lower() != "general"
+        else fallback.category
+    )
+
+    if any(keyword in text for keyword in _URGENT_KEYWORDS):
+        priority = TicketPriority.URGENT
+    elif any(keyword in text for keyword in _HIGH_KEYWORDS):
+        priority = TicketPriority.HIGH
+    elif fallback.priority in {TicketPriority.URGENT, TicketPriority.HIGH}:
+        priority = fallback.priority
+    elif any(keyword in text for keyword in _LOW_KEYWORDS):
+        priority = TicketPriority.LOW
+    else:
+        priority = TicketPriority.MEDIUM
+
+    return category or "general", priority
+
+
 def _to_customer_summary(user: UserInDB) -> WidgetCustomerSummary:
     return WidgetCustomerSummary(
         id=user.id,
         full_name=user.full_name,
         email=user.email,
+        phone=user.phone,
         preferred_language=user.preferred_language,
     )
 
@@ -79,9 +140,17 @@ async def _get_or_create_widget_customer(
     full_name: str,
     email: str,
     user_repo: UserRepository,
+    phone: str | None = None,
 ) -> tuple[UserInDB, bool]:
+    cleaned_phone = phone.strip()[:32] if phone and phone.strip() else None
     existing = await user_repo.get_by_email(email)
     if existing is not None:
+        if cleaned_phone and existing.phone != cleaned_phone:
+            updated = await user_repo.update(
+                existing.id, UserUpdate(phone=cleaned_phone)
+            )
+            if updated is not None:
+                return updated, True
         return existing, True
 
     user_payload = UserCreate(
@@ -90,6 +159,7 @@ async def _get_or_create_widget_customer(
         password_hash=hash_password(secrets.token_urlsafe(32)),
         role=PublicRegistrationRole.CUSTOMER,
         preferred_language="en",
+        phone=cleaned_phone,
     )
     try:
         created = await user_repo.create(user_payload)
@@ -97,6 +167,12 @@ async def _get_or_create_widget_customer(
     except DuplicateKeyError:
         fetched = await user_repo.get_by_email(email)
         if fetched is not None:
+            if cleaned_phone and fetched.phone != cleaned_phone:
+                updated = await user_repo.update(
+                    fetched.id, UserUpdate(phone=cleaned_phone)
+                )
+                if updated is not None:
+                    return updated, True
             return fetched, True
         raise
 
@@ -128,8 +204,9 @@ async def _create_ticket_with_unique_code(
     category: str,
     detected_language: str,
     ticket_repo: TicketRepository,
+    priority: TicketPriority = TicketPriority.MEDIUM,
 ) -> TicketDocument:
-    sla_deadline = utc_now() + timedelta(hours=24)
+    sla_deadline = compute_sla_deadline(priority)
 
     for _ in range(3):
         ticket_payload = TicketCreate(
@@ -140,9 +217,10 @@ async def _create_ticket_with_unique_code(
             description=description.strip(),
             detected_language=detected_language,
             category=category.strip() or "general",
-            priority=TicketPriority.MEDIUM,
+            priority=priority,
             status=TicketStatus.OPEN,
             sla_deadline=sla_deadline,
+            classification_source="fallback",
         )
         try:
             return await ticket_repo.create(ticket_payload)
@@ -177,6 +255,7 @@ async def identify_widget_customer(
         full_name=payload.full_name,
         email=str(payload.email),
         user_repo=user_repo,
+        phone=payload.phone,
     )
     tickets = await ticket_repo.list_by_customer(
         customer_id=customer.id,
@@ -236,6 +315,7 @@ async def widget_ai_chat(
     user_repo: UserRepository = Depends(get_user_repository),
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
     message_repo: MessageRepository = Depends(get_message_repository),
+    audit_repo: AuditRepository = Depends(get_audit_repository),
     chat_service: ChatService = Depends(get_chat_service),
     translation_service: TranslationService = Depends(get_translation_service),
     control: SarvamControlService = Depends(get_sarvam_control_service),
@@ -266,6 +346,7 @@ async def widget_ai_chat(
         full_name=payload.full_name,
         email=str(payload.email),
         user_repo=user_repo,
+        phone=payload.phone,
     )
     language = (
         payload.preferred_language or customer.preferred_language or "en"
@@ -276,16 +357,40 @@ async def widget_ai_chat(
         ticket = await _get_owned_ticket(
             payload.ticket_id, customer.id, ticket_repo
         )
+        # Escalate priority & SLA if a follow-up message signals higher urgency.
+        _, followup_priority = _infer_widget_triage(
+            cleaned_message, ticket.category
+        )
+        _rank = {
+            TicketPriority.LOW: 0,
+            TicketPriority.MEDIUM: 1,
+            TicketPriority.HIGH: 2,
+            TicketPriority.URGENT: 3,
+        }
+        if _rank[followup_priority] > _rank[ticket.priority]:
+            updated_ticket = await ticket_repo.update(
+                ticket.id,
+                TicketUpdate(
+                    priority=followup_priority,
+                    sla_deadline=compute_sla_deadline(followup_priority),
+                ),
+            )
+            if updated_ticket is not None:
+                ticket = updated_ticket
     else:
+        inferred_category, inferred_priority = _infer_widget_triage(
+            cleaned_message, payload.category
+        )
         snippet = cleaned_message[:80]
         ticket = await _create_ticket_with_unique_code(
             customer=customer,
             title=snippet if len(snippet) >= 3 else "Customer Support Inquiry",
             description=cleaned_message,
             order_ref=payload.order_ref,
-            category=payload.category or "general",
+            category=inferred_category,
             detected_language=language,
             ticket_repo=ticket_repo,
+            priority=inferred_priority,
         )
 
     prior_messages = await message_repo.list_by_ticket(ticket.id, limit=20)
@@ -340,6 +445,7 @@ async def widget_ai_chat(
         f"- Ticket Code: {ticket.ticket_code}\n"
         f"- Status: {ticket.status.value}\n"
         f"- Category: {ticket.category}\n"
+        f"- Priority: {ticket.priority.value}\n"
         f"- Order Reference: {order_ref_value}\n"
         f"{phone_line}"
         f"- Customer Preferred Language: {language}\n"
@@ -375,6 +481,32 @@ async def widget_ai_chat(
         ) from exc
 
     needs_human = _needs_human_escalation(cleaned_message, chat_result.content)
+    if needs_human:
+        bumped_priority = ticket.priority
+        if ticket.priority in {TicketPriority.MEDIUM, TicketPriority.LOW}:
+            bumped_priority = TicketPriority.HIGH
+            updated = await ticket_repo.update(
+                ticket.id,
+                TicketUpdate(
+                    priority=bumped_priority,
+                    sla_deadline=compute_sla_deadline(bumped_priority),
+                ),
+            )
+            if updated is not None:
+                ticket = updated
+        await audit_repo.create(
+            AuditLogCreate(
+                actor_id=customer.id,
+                actor_name=customer.full_name,
+                action_type="widget_escalation_requested",
+                ticket_code=ticket.ticket_code,
+                details={
+                    "reason": "Human escalation requested from widget chat.",
+                    "priority": bumped_priority.value,
+                    "kept_status": ticket.status.value,
+                },
+            )
+        )
 
     persisted_ai = await message_repo.create(
         MessageCreate(

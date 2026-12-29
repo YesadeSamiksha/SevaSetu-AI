@@ -18,6 +18,7 @@ class WidgetCustomerSummary(BaseModel):
     id: str
     full_name: str
     email: EmailStr
+    phone: str | None = None
     preferred_language: str = "en"
 
 
