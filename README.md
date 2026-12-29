@@ -20,7 +20,6 @@
 
 - **Live Application:** [https://sevasetu-connect.vercel.app/](https://sevasetu-connect.vercel.app/)
 - **Demo Video (Hinglish · 1080p):** [Watch on Google Drive](https://drive.google.com/file/d/1nx3Yp2X9GiQbX1e3QHCuctMOdLGlX76V/view?usp=drivesdk) — *voiced with Sarvam AI (`bulbul:v4-flash` / `shubh_enhi_ads`)*
-- **Demo Videos Folder:** [Google Drive Folder](https://drive.google.com/drive/folders/12H3OsZdJDpeKSRLZgSD85zNA9rAwbfN2)
 - **GitHub Repository:** [https://github.com/YesadeSamiksha/SevaSetu-AI](https://github.com/YesadeSamiksha/SevaSetu-AI)
 
 ---
