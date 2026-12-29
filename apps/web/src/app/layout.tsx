@@ -60,6 +60,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-scroll-behavior="smooth"
       className={`${redHatText.variable} ${lato.variable} ${sourceCodePro.variable} ${notoDevanagari.variable} ${notoTamil.variable} ${notoBengali.variable} h-full antialiased`}
     >
       <body className="min-h-screen flex flex-col bg-background text-on-background font-body">

@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.models.internal_note import InternalNoteDocument
@@ -54,6 +56,75 @@ class EmployeeCustomerReplyRequest(BaseModel):
 
     message_text: str = Field(..., min_length=1, max_length=5000)
     language: str | None = Field(default=None, min_length=2, max_length=16)
+    translate_to_customer_language: bool = True
+
+
+class EmployeeQueueCountsResponse(BaseModel):
+    """Counts for each shared LiveChat-style inbox queue."""
+
+    all_open: int = 0
+    my: int = 0
+    unassigned: int = 0
+    priority: int = 0
+    ai: int = 0
+    pending: int = 0
+    resolved: int = 0
+
+
+class EmployeeTeammateResponse(BaseModel):
+    """Summary of an active teammate for transfer/mention UI."""
+
+    id: str
+    full_name: str
+    email: str
+    department: str = "general"
+    languages: list[str] = Field(default_factory=lambda: ["en"])
+    is_available: bool = True
+    max_capacity: int = 10
+    active_ticket_count: int = 0
+
+
+class EmployeeTicketTransferRequest(BaseModel):
+    """Payload for transferring a ticket to another employee or back to unassigned."""
+
+    target_employee_id: str | None = None
+    note_text: str | None = Field(default=None, max_length=2000)
+
+
+class EmployeeTicketPriorityUpdateRequest(BaseModel):
+    """Payload for updating a ticket's priority and recomputing its SLA."""
+
+    priority: TicketPriority
+
+
+class EmployeeTicketTagsUpdateRequest(BaseModel):
+    """Payload for replacing a ticket's tag list."""
+
+    tags: list[str] = Field(default_factory=list)
+
+
+class EmployeeAiTransformRequest(BaseModel):
+    """Payload for AI writing/summarization transforms in the agent composer."""
+
+    text: str = Field(..., min_length=1, max_length=5000)
+    mode: Literal[
+        "grammar",
+        "polite",
+        "formal",
+        "rephrase",
+        "expand",
+        "summarize_to_note",
+    ]
+    ticket_id: str | None = None
+
+
+class EmployeeAiTransformResponse(BaseModel):
+    """Result from the AI writing/summarization transform endpoint."""
+
+    result_text: str
+    mode: str
+    title: str | None = None
+    model: str | None = None
 
 
 class EmployeeDashboardSummaryResponse(BaseModel):

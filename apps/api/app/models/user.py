@@ -29,6 +29,7 @@ class UserCreate(BaseModel):
     role: PublicRegistrationRole = PublicRegistrationRole.CUSTOMER
     preferred_language: str = Field(default="en", min_length=2, max_length=16)
     spoken_language: str = Field(default="en", min_length=2, max_length=16)
+    phone: str | None = Field(default=None, max_length=32)
     is_active: bool = True
     department: str = "general"
     skills: list[str] = Field(default_factory=list)
@@ -46,6 +47,7 @@ class UserUpdate(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
     preferred_language: str | None = Field(default=None, min_length=2, max_length=16)
     spoken_language: str | None = Field(default=None, min_length=2, max_length=16)
+    phone: str | None = Field(default=None, max_length=32)
     is_active: bool | None = None
     department: str | None = Field(default=None, min_length=2, max_length=80)
     skills: list[str] | None = None
@@ -69,6 +71,7 @@ class UserInDB(BaseModel):
     role: UserRole
     preferred_language: str = "en"
     spoken_language: str = "en"
+    phone: str | None = None
     is_active: bool = True
     department: str = "general"
     skills: list[str] = Field(default_factory=list)
@@ -91,6 +94,7 @@ class UserPublic(BaseModel):
     role: UserRole
     preferred_language: str = "en"
     spoken_language: str = "en"
+    phone: str | None = None
     is_active: bool = True
     department: str = "general"
     skills: list[str] = Field(default_factory=list)

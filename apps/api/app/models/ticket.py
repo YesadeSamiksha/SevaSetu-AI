@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
 
@@ -14,6 +14,23 @@ class TicketPriority(str, Enum):
     MEDIUM = "medium"
     HIGH = "high"
     URGENT = "urgent"
+
+
+SLA_HOURS_BY_PRIORITY: dict[TicketPriority, int] = {
+    TicketPriority.URGENT: 2,
+    TicketPriority.HIGH: 6,
+    TicketPriority.MEDIUM: 24,
+    TicketPriority.LOW: 48,
+}
+
+
+def compute_sla_deadline(
+    priority: TicketPriority, from_time: datetime | None = None
+) -> datetime:
+    """Compute an SLA deadline from priority using standard response targets."""
+    base = from_time or utc_now()
+    hours = SLA_HOURS_BY_PRIORITY.get(priority, 24)
+    return base + timedelta(hours=hours)
 
 
 class TicketStatus(str, Enum):
@@ -52,6 +69,7 @@ class TicketCreate(BaseModel):
     assignment_status: str = "unassigned"
     assignment_reason: str | None = None
     assignment_history: list[dict[str, Any]] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
 
 
 class TicketUpdate(BaseModel):
@@ -71,6 +89,7 @@ class TicketUpdate(BaseModel):
     assignment_status: str | None = None
     assignment_reason: str | None = None
     assignment_history: list[dict[str, Any]] | None = None
+    tags: list[str] | None = None
 
 
 class TicketDocument(BaseModel):
@@ -101,5 +120,15 @@ class TicketDocument(BaseModel):
     assignment_status: str = "unassigned"
     assignment_reason: str | None = None
     assignment_history: list[dict[str, Any]] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+    # Optional read-time enrichment fields (not required in MongoDB documents)
+    customer_name: str | None = None
+    customer_email: str | None = None
+    customer_phone: str | None = None
+    assigned_employee_name: str | None = None
+    last_message_preview: str | None = None
+    last_message_sender: str | None = None
+    message_count: int = 0
+    handled_by: str | None = None

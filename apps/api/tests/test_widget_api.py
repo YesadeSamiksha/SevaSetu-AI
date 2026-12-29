@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.api.dependencies.ai import (
     get_chat_service,
+    get_sarvam_control_service,
     get_speech_service,
     get_translation_service,
 )
@@ -30,7 +31,8 @@ from app.models.ticket import (
     TicketStatus,
     TicketUpdate,
 )
-from app.models.user import UserCreate, UserInDB, UserRole
+from app.models.user import UserCreate, UserInDB, UserRole, UserUpdate
+from app.services.ai.control import SarvamControlService
 
 
 class InMemoryUserRepo:
@@ -47,12 +49,22 @@ class InMemoryUserRepo:
             password_hash=payload.password_hash,
             role=UserRole(payload.role.value),
             preferred_language=payload.preferred_language,
+            phone=payload.phone,
             is_active=payload.is_active,
             created_at=now,
             updated_at=now,
         )
         self.users[uid] = user
         return user
+
+    async def update(self, user_id: str, payload: UserUpdate) -> UserInDB | None:
+        user = self.users.get(user_id)
+        if user is None:
+            return None
+        updates = payload.model_dump(exclude_none=True)
+        updated = user.model_copy(update={**updates, "updated_at": utc_now()})
+        self.users[user_id] = updated
+        return updated
 
     def seed_employee(self, full_name: str, email: str) -> UserInDB:
         now = utc_now()
@@ -188,6 +200,27 @@ class InMemoryTicketRepo:
         self.tickets[ticket_id] = updated
         return updated
 
+    async def claim_ticket(
+        self, ticket_id: str, employee_id: str
+    ) -> TicketDocument | None:
+        ticket = self.tickets.get(ticket_id)
+        if ticket is None:
+            return None
+        if (
+            ticket.assigned_employee_id is not None
+            and ticket.assigned_employee_id != employee_id
+        ):
+            return None
+        updated = ticket.model_copy(
+            update={
+                "assigned_employee_id": employee_id,
+                "assignment_status": "assigned",
+                "updated_at": utc_now(),
+            }
+        )
+        self.tickets[ticket_id] = updated
+        return updated
+
 
 class InMemoryMessageRepo:
     def __init__(self) -> None:
@@ -313,6 +346,7 @@ def widget_env(monkeypatch: pytest.MonkeyPatch):
     chat_service = StubChatService()
     translation_service = StubTranslationService()
     speech_service = StubSpeechService()
+    control_service = SarvamControlService()
 
     emp1 = user_repo.seed_employee("Priya Sharma", "priya@example.com")
     emp2 = user_repo.seed_employee("Rohan Verma", "rohan@example.com")
@@ -327,6 +361,7 @@ def widget_env(monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[get_chat_service] = lambda: chat_service
     app.dependency_overrides[get_translation_service] = lambda: translation_service
     app.dependency_overrides[get_speech_service] = lambda: speech_service
+    app.dependency_overrides[get_sarvam_control_service] = lambda: control_service
 
     with TestClient(app) as client:
         yield {
