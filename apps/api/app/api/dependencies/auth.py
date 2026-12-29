@@ -21,6 +21,7 @@ def to_public_user(user: UserInDB) -> UserPublic:
         role=user.role,
         preferred_language=user.preferred_language,
         spoken_language=user.spoken_language,
+        phone=user.phone,
         is_active=user.is_active,
         department=user.department,
         skills=user.skills,

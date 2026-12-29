@@ -21,7 +21,17 @@ class UserRepository:
             "password_hash": payload.password_hash,
             "role": payload.role.value,
             "preferred_language": payload.preferred_language,
+            "spoken_language": payload.spoken_language,
+            "phone": payload.phone,
             "is_active": payload.is_active,
+            "department": payload.department,
+            "skills": payload.skills,
+            "qualifications": payload.qualifications,
+            "experience_years": payload.experience_years,
+            "languages": payload.languages,
+            "language_proficiency": payload.language_proficiency,
+            "is_available": payload.is_available,
+            "max_capacity": payload.max_capacity,
             "created_at": now,
             "updated_at": now,
         }
@@ -38,6 +48,27 @@ class UserRepository:
         doc = await self._collection.find_one({"_id": oid})
         serialized = serialize_document(doc)
         return UserInDB.model_validate(serialized) if serialized else None
+
+    async def get_by_ids(self, user_ids: list[str]) -> dict[str, UserInDB]:
+        oids = []
+        for uid in set(user_ids):
+            if not uid:
+                continue
+            try:
+                oids.append(to_object_id(uid))
+            except ValueError:
+                continue
+        if not oids:
+            return {}
+        cursor = self._collection.find({"_id": {"$in": oids}})
+        docs = await cursor.to_list(length=len(oids))
+        result: dict[str, UserInDB] = {}
+        for doc in docs:
+            serialized = serialize_document(doc)
+            if serialized:
+                user = UserInDB.model_validate(serialized)
+                result[user.id] = user
+        return result
 
     async def get_by_email(self, email: str) -> UserInDB | None:
         doc = await self._collection.find_one({"email": email.lower()})
