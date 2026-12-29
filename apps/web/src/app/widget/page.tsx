@@ -493,8 +493,11 @@ export default function WidgetPage() {
         (res.preferred_language || res.customer?.preferred_language) as
           | LanguageCode
           | undefined;
+      // A language picked before starting the chat wins over the saved default.
       const nextLang =
-        resolvedLang && CUSTOMER_LANGUAGES.some((l) => l.code === resolvedLang)
+        language === "en" &&
+        resolvedLang &&
+        CUSTOMER_LANGUAGES.some((l) => l.code === resolvedLang)
           ? resolvedLang
           : language;
 
