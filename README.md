@@ -87,18 +87,6 @@ To maintain complete transparency for reviewers and contributors, features are c
 
 ---
 
-## 📸 Application Screenshots
-
-> **Note:** Live runtime screenshots are not yet captured in `apps/web/public/`. Design reference screens are available in `stitch-reference/*/screen.png`.
-
-| View | Preview |
-| :--- | :--- |
-| **Landing Page** | ![Landing Page Placeholder](stitch-reference/landing_page/screen.png) |
-| **Customer Portal & AI Chat** | ![Customer Portal Placeholder](stitch-reference/customer_portal/screen.png) |
-| **Employee Workspace** | ![Employee Workspace Placeholder](stitch-reference/employee_workspace/screen.png) |
-| **Admin Command Center** | ![Admin Command Center Placeholder](stitch-reference/admin_command_center/screen.png) |
-
----
 
 ## 🛠 Technology Stack
 
@@ -427,22 +415,4 @@ npm run build
 
 ---
 
-## 🤝 Contributing
 
-1. Fork the repository and create a feature branch from `main` (e.g., `feat/connect-employee-ui`).
-2. Follow the existing code structure in `apps/api` and `apps/web`.
-3. Run backend `pytest` and frontend `tsc --noEmit`, `npm run lint`, and `npm run build` before opening a Pull Request.
-4. Never commit `.env`, `.env.local`, or secret keys.
-
----
-
-## 📄 License
-
-No `LICENSE` file is currently present in this repository. A license (such as MIT or Apache-2.0) should be added before open-source distribution.
-
----
-
-## 👤 Author & Credits
-
-- **Author:** Samiksha Yesade ([GitHub](https://github.com/YesadeSamiksha))
-- **AI Models:** Powered by [Sarvam AI](https://www.sarvam.ai/) (`sarvam-105b`, `mayura:v1`, `saaras:v4`, `bulbul:v4-flash`)
