@@ -14,6 +14,27 @@ import {
 import { ApiError } from "@/lib/api/client";
 import { clearAuthToken, saveAuthToken } from "@/lib/auth-storage";
 
+interface DemoAccount {
+  label: string;
+  email: string;
+  password: string;
+}
+
+// Demo sign-ins come from the deployment settings, never from the repository.
+// A button only shows when both of its values are set.
+const DEMO_ACCOUNTS: DemoAccount[] = [
+  {
+    label: "Employee demo",
+    email: process.env.NEXT_PUBLIC_DEMO_EMPLOYEE_EMAIL ?? "",
+    password: process.env.NEXT_PUBLIC_DEMO_EMPLOYEE_PASSWORD ?? "",
+  },
+  {
+    label: "Admin demo",
+    email: process.env.NEXT_PUBLIC_DEMO_ADMIN_EMAIL ?? "",
+    password: process.env.NEXT_PUBLIC_DEMO_ADMIN_PASSWORD ?? "",
+  },
+].filter((account) => account.email && account.password);
+
 interface LoginErrors {
   email?: string;
   password?: string;
@@ -46,26 +67,14 @@ export default function LoginPage() {
     return nextErrors;
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (isSubmitting) return;
-
-    const nextErrors = validate();
-    setErrors(nextErrors);
-    setApiError(null);
-    setRegisteredNotice(false);
-
-    if (Object.keys(nextErrors).length > 0) {
-      return;
-    }
-
+  const signIn = async (
+    credentials: { email: string; password: string },
+    remember: boolean
+  ) => {
     setIsSubmitting(true);
     try {
-      const loginRes = await loginUser({
-        email: email.trim(),
-        password,
-      });
-      saveAuthToken(loginRes.access_token, rememberMe);
+      const loginRes = await loginUser(credentials);
+      saveAuthToken(loginRes.access_token, remember);
 
       const me = await fetchCurrentUser(loginRes.access_token);
       setIsSubmitting(false);
@@ -79,6 +88,31 @@ export default function LoginPage() {
       }
       setIsSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isSubmitting) return;
+
+    const nextErrors = validate();
+    setErrors(nextErrors);
+    setApiError(null);
+    setRegisteredNotice(false);
+
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
+
+    await signIn({ email: email.trim(), password }, rememberMe);
+  };
+
+  const handleDemoSignIn = async (account: DemoAccount) => {
+    if (isSubmitting) return;
+
+    setErrors({});
+    setApiError(null);
+    setRegisteredNotice(false);
+    await signIn({ email: account.email, password: account.password }, false);
   };
 
   return (
@@ -187,6 +221,28 @@ export default function LoginPage() {
           {isSubmitting ? "Signing in…" : "Sign in"}
         </Button>
       </form>
+
+      {DEMO_ACCOUNTS.length > 0 && (
+        <div className="pt-4 border-t border-border flex flex-col gap-3">
+          <p className="font-body text-body-sm text-secondary-text text-center">
+            Just exploring? Sign in with one click.
+          </p>
+          <div className="flex gap-3">
+            {DEMO_ACCOUNTS.map((account) => (
+              <Button
+                key={account.label}
+                type="button"
+                variant="secondary"
+                disabled={isSubmitting}
+                onClick={() => handleDemoSignIn(account)}
+                className="flex-1"
+              >
+                {account.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="pt-4 border-t border-border text-center">
         <p className="font-body text-body-sm text-secondary-text">
