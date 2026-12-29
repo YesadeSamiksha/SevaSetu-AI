@@ -94,7 +94,7 @@ export function getDashboardPathForRole(role: BackendUserRole): string {
     case "employee":
       return "/employee/dashboard";
     case "admin":
-      return "/login";
+      return "/admin/dashboard";
   }
 }
 

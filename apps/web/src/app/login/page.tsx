@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Lock, Mail } from "lucide-react";
 import { AuthShell } from "@/components/layout/AuthShell";
 import { Button } from "@/components/ui/Button";
@@ -21,7 +20,6 @@ interface LoginErrors {
 }
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
@@ -70,7 +68,8 @@ export default function LoginPage() {
       saveAuthToken(loginRes.access_token, rememberMe);
 
       const me = await fetchCurrentUser(loginRes.access_token);
-      router.replace(getDashboardPathForRole(me.role));
+      setIsSubmitting(false);
+      window.location.replace(getDashboardPathForRole(me.role));
     } catch (err) {
       clearAuthToken();
       if (err instanceof ApiError) {
