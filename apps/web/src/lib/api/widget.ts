@@ -79,6 +79,7 @@ export interface WidgetChatResponse {
   reply_text: string;
   language: string;
   model?: string;
+  needs_human?: boolean;
 }
 
 export interface WidgetVoiceTranscribeResponse {

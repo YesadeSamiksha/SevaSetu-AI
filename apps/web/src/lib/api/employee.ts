@@ -7,6 +7,26 @@ import type {
 } from "@/lib/api/customer";
 import type { BackendChatMessage } from "@/lib/api/customer-chat";
 
+export type EmployeeTicketQueueFilter =
+  | "all_open"
+  | "my"
+  | "unassigned"
+  | "priority"
+  | "ai"
+  | "pending"
+  | "resolved"
+  | "all";
+
+export type EmployeeTicketSort = "oldest" | "newest" | "sla" | "priority";
+
+export type AiTransformMode =
+  | "grammar"
+  | "polite"
+  | "formal"
+  | "rephrase"
+  | "expand"
+  | "summarize_to_note";
+
 export interface BackendTicket {
   id: string;
   ticket_code: string;
@@ -17,8 +37,15 @@ export interface BackendTicket {
   order_ref: string | null;
   category: string;
   priority: "low" | "medium" | "high" | "urgent";
-  status: "open" | "assigned" | "in_progress" | "pending" | "resolved" | "closed";
+  status:
+    | "open"
+    | "assigned"
+    | "in_progress"
+    | "pending"
+    | "resolved"
+    | "closed";
   detected_language: string;
+  tags?: string[];
   ai_summary: string | null;
   suggested_policy: string | null;
   suggested_reply: string | null;
@@ -26,6 +53,14 @@ export interface BackendTicket {
   sla_deadline: string | null;
   created_at: string;
   updated_at: string;
+  customer_name?: string | null;
+  customer_email?: string | null;
+  customer_phone?: string | null;
+  assigned_employee_name?: string | null;
+  last_message_preview?: string | null;
+  last_message_sender?: string | null;
+  message_count?: number;
+  handled_by?: string | null;
 }
 
 export interface EmployeeTicketListResponse {
@@ -33,6 +68,27 @@ export interface EmployeeTicketListResponse {
   total: number;
   skip: number;
   limit: number;
+}
+
+export interface EmployeeTicketCounts {
+  all_open: number;
+  my: number;
+  unassigned: number;
+  priority: number;
+  ai: number;
+  pending: number;
+  resolved: number;
+}
+
+export interface EmployeeTeammate {
+  id: string;
+  full_name: string;
+  email: string;
+  department?: string | null;
+  languages?: string[];
+  is_available: boolean;
+  max_capacity: number;
+  active_ticket_count: number;
 }
 
 export interface EmployeeInternalNote {
@@ -101,23 +157,141 @@ export interface EmployeeAiContextResponse {
   message_count?: number;
 }
 
+export interface AiTransformPayload {
+  text: string;
+  mode: AiTransformMode;
+  ticket_id?: string;
+}
+
+export interface AiTransformResponse {
+  result_text: string;
+  title?: string | null;
+}
+
+export interface FetchEmployeeTicketsOptions {
+  queue?: EmployeeTicketQueueFilter;
+  sort?: EmployeeTicketSort;
+  search?: string;
+  limit?: number;
+  skip?: number;
+  includeUnassigned?: boolean;
+}
+
 function authHeaders(): HeadersInit {
   const token = getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-export async function fetchEmployeeTickets(
-  includeUnassigned = true
-): Promise<BackendTicket[]> {
-  const query = new URLSearchParams({
-    limit: "50",
-    include_unassigned: includeUnassigned ? "true" : "false",
-  });
+export async function fetchEmployeeTicketQueue(
+  options: FetchEmployeeTicketsOptions = {}
+): Promise<EmployeeTicketListResponse> {
+  const query = new URLSearchParams();
+  if (options.queue) query.set("queue", options.queue);
+  if (options.sort) query.set("sort", options.sort);
+  if (options.search?.trim()) query.set("search", options.search.trim());
+  query.set("limit", String(options.limit ?? 50));
+  if (typeof options.skip === "number") query.set("skip", String(options.skip));
+  if (typeof options.includeUnassigned === "boolean") {
+    query.set(
+      "include_unassigned",
+      options.includeUnassigned ? "true" : "false"
+    );
+  }
+
   const res = await apiRequest<EmployeeTicketListResponse | BackendTicket[]>(
     `/api/v1/employee/tickets?${query.toString()}`,
     { method: "GET", headers: authHeaders() }
   );
-  return Array.isArray(res) ? res : res.items ?? [];
+
+  if (Array.isArray(res)) {
+    return {
+      items: res,
+      total: res.length,
+      skip: options.skip ?? 0,
+      limit: options.limit ?? 50,
+    };
+  }
+  return {
+    items: res.items ?? [],
+    total: res.total ?? res.items?.length ?? 0,
+    skip: res.skip ?? 0,
+    limit: res.limit ?? 50,
+  };
+}
+
+export async function fetchEmployeeTickets(
+  includeUnassigned = true
+): Promise<BackendTicket[]> {
+  const res = await fetchEmployeeTicketQueue({
+    limit: 50,
+    includeUnassigned,
+  });
+  return res.items;
+}
+
+export async function fetchEmployeeTicketCounts(): Promise<EmployeeTicketCounts> {
+  return apiRequest<EmployeeTicketCounts>(
+    "/api/v1/employee/tickets/counts",
+    { method: "GET", headers: authHeaders() }
+  );
+}
+
+export async function fetchEmployeeTeammates(): Promise<EmployeeTeammate[]> {
+  return apiRequest<EmployeeTeammate[]>("/api/v1/employee/teammates", {
+    method: "GET",
+    headers: authHeaders(),
+  });
+}
+
+export async function claimEmployeeTicket(
+  ticketId: string
+): Promise<BackendTicket> {
+  return apiRequest<BackendTicket>(
+    `/api/v1/employee/tickets/${encodeURIComponent(ticketId)}/claim`,
+    { method: "POST", headers: authHeaders() }
+  );
+}
+
+export async function transferEmployeeTicket(
+  ticketId: string,
+  payload: { target_employee_id: string | null; note_text?: string }
+): Promise<BackendTicket> {
+  return apiRequest<BackendTicket>(
+    `/api/v1/employee/tickets/${encodeURIComponent(ticketId)}/transfer`,
+    {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function updateEmployeeTicketPriority(
+  ticketId: string,
+  priority: BackendTicket["priority"]
+): Promise<BackendTicket> {
+  return apiRequest<BackendTicket>(
+    `/api/v1/employee/tickets/${encodeURIComponent(ticketId)}/priority`,
+    {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify({ priority }),
+    }
+  );
+}
+
+export async function updateEmployeeTicketTags(
+  ticketId: string,
+  tags: string[]
+): Promise<BackendTicket> {
+  return apiRequest<BackendTicket>(
+    `/api/v1/employee/tickets/${encodeURIComponent(ticketId)}/tags`,
+    {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify({ tags }),
+    }
+  );
 }
 
 export async function fetchEmployeeTicketMessages(
@@ -149,7 +323,13 @@ export async function sendEmployeeTicketReply(
 
 export async function updateEmployeeTicketStatus(
   ticketId: string,
-  status: "open" | "assigned" | "in_progress" | "pending" | "resolved" | "closed"
+  status:
+    | "open"
+    | "assigned"
+    | "in_progress"
+    | "pending"
+    | "resolved"
+    | "closed"
 ): Promise<BackendTicket> {
   return apiRequest<BackendTicket>(
     `/api/v1/employee/tickets/${encodeURIComponent(ticketId)}/status`,
@@ -161,12 +341,24 @@ export async function updateEmployeeTicketStatus(
   );
 }
 
+export async function transformEmployeeAiText(
+  payload: AiTransformPayload
+): Promise<AiTransformResponse> {
+  return apiRequest<AiTransformResponse>("/api/v1/employee/ai/transform", {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchEmployeeAiContext(
   ticketId: string,
   includeSuggestions = true
 ): Promise<EmployeeAiContextResponse> {
   return apiRequest<EmployeeAiContextResponse>(
-    `/api/v1/employee/tickets/${encodeURIComponent(ticketId)}/ai-context?include_suggestions=${includeSuggestions ? "true" : "false"}`,
+    `/api/v1/employee/tickets/${encodeURIComponent(
+      ticketId
+    )}/ai-context?include_suggestions=${includeSuggestions ? "true" : "false"}`,
     { method: "GET", headers: authHeaders() }
   );
 }
