@@ -272,6 +272,9 @@ export default function WidgetPage() {
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
   const [errorRetryable, setErrorRetryable] = useState(true);
   const [lastChannel, setLastChannel] = useState<"chat" | "voice">("chat");
+  const [needsHumanTicketId, setNeedsHumanTicketId] = useState<string | null>(
+    null
+  );
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -546,6 +549,7 @@ export default function WidgetPage() {
     setTicketMenuOpen(false);
     setErrorMessage(null);
     setFailedMessage(null);
+    setNeedsHumanTicketId(null);
     setPipelineStage("idle");
     setInput("");
     setNameInput("");
@@ -617,7 +621,11 @@ export default function WidgetPage() {
         skipNextHistoryLoadRef.current = true;
         setActiveTicketId(response.ticket_id);
         toast.success(
-          `Ticket ${formatTicketCode(response.ticket, response.ticket_id)} created`
+          `Ticket ${
+            response.ticket_code
+              ? `#${response.ticket_code}`
+              : formatTicketCode(response.ticket, response.ticket_id)
+          } created`
         );
       }
 
@@ -642,6 +650,13 @@ export default function WidgetPage() {
             );
         return [...withoutTemp, persistedUser, aiMsg];
       });
+
+      if (response.needs_human) {
+        setNeedsHumanTicketId(response.ticket_id);
+        toast.info("A support specialist has been alerted", {
+          description: "Your conversation is queued for priority human assistance.",
+        });
+      }
 
       if (response.ticket) {
         setTickets((prev) => {
@@ -706,6 +721,7 @@ export default function WidgetPage() {
     setTicketMenuOpen(false);
     setErrorMessage(null);
     setFailedMessage(null);
+    setNeedsHumanTicketId(null);
     setPipelineStage("idle");
     toast.message("Ready to start a new support issue");
     setTimeout(() => inputRef.current?.focus(), 60);
@@ -1162,6 +1178,31 @@ export default function WidgetPage() {
                   </div>
                 </motion.div>
               )}
+            </AnimatePresence>
+
+            {/* Specialist Alert Banner */}
+            <AnimatePresence initial={false}>
+              {needsHumanTicketId &&
+                needsHumanTicketId === activeTicketId &&
+                !activeTicketIsResolved && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    className="overflow-hidden border-b border-warning/30 bg-warning-container px-4 shrink-0"
+                  >
+                    <div className="py-2 flex items-center gap-2 text-on-warning-container">
+                      <Headset
+                        className="h-4 w-4 text-warning shrink-0"
+                        aria-hidden="true"
+                      />
+                      <p className="font-label text-[12px]">
+                        A support specialist has been alerted and will join this
+                        chat shortly.
+                      </p>
+                    </div>
+                  </motion.div>
+                )}
             </AnimatePresence>
 
             {/* Resolution Banner */}
