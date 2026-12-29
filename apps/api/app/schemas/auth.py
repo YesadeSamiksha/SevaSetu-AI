@@ -4,7 +4,7 @@ from app.models.user import PublicRegistrationRole, UserPublic
 
 
 class RegisterRequest(BaseModel):
-    """Public registration payload (customer or employee only)."""
+    """Public registration payload (customer accounts only)."""
 
     full_name: str = Field(..., min_length=2, max_length=120)
     email: EmailStr

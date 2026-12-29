@@ -66,4 +66,7 @@ LOCAL_DEMO_README.md
 # Local UI audit screenshots (keep locally, never push)
 screenshots/
 
+# Local generated demo video assets (keep locally, never push)
+demo-video/
+
 

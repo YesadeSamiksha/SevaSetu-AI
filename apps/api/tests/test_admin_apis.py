@@ -10,6 +10,7 @@ from app.api.dependencies.repositories import (
     get_audit_repository,
     get_internal_note_repository,
     get_message_repository,
+    get_notification_repository,
     get_sla_policy_repository,
     get_ticket_repository,
 )
@@ -420,6 +421,10 @@ class MockAuditRepo:
         )
 
 
+async def _noop_async(_payload: object) -> None:
+    return None
+
+
 @pytest.fixture
 def admin_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv(
@@ -495,12 +500,22 @@ def admin_env(monkeypatch: pytest.MonkeyPatch):
         )
     )
 
+    notifications_list: list[object] = []
+
+    async def _capture_notification(payload: object) -> None:
+        notifications_list.append(payload)
+
     app.dependency_overrides[get_user_repository] = lambda: user_repo
     app.dependency_overrides[get_ticket_repository] = lambda: ticket_repo
     app.dependency_overrides[get_message_repository] = lambda: message_repo
     app.dependency_overrides[get_internal_note_repository] = lambda: note_repo
     app.dependency_overrides[get_sla_policy_repository] = lambda: sla_repo
     app.dependency_overrides[get_audit_repository] = lambda: audit_repo
+    app.dependency_overrides[get_notification_repository] = lambda: type(
+        "_Notifications",
+        (),
+        {"create": staticmethod(_capture_notification)},
+    )()
 
     with TestClient(app) as client:
         yield {
@@ -515,6 +530,7 @@ def admin_env(monkeypatch: pytest.MonkeyPatch):
             "tk1": tk1,
             "tk3": tk3,
             "audit_repo": audit_repo,
+            "notifications": notifications_list,
         }
 
     app.dependency_overrides.clear()
@@ -747,3 +763,35 @@ def test_admin_sla_policies_audit_logs_and_ai_context(admin_env) -> None:
     assert ai_ctx["ai_integrated"] is False
     assert ai_ctx["overview"]["total_complaints"] == 3
     assert len(ai_ctx["active_sla_policies"]) == 1
+
+
+def test_admin_ticket_assignment_creates_customer_notification_once(
+    admin_env,
+) -> None:
+    client = admin_env["client"]
+    t_admin = admin_env["t_admin"]
+    emp1 = admin_env["emp1"]
+    cust = admin_env["cust"]
+    tk3 = admin_env["tk3"]
+    notifications = admin_env["notifications"]
+
+    # First assignment to emp1 -> 1 notification for customer
+    res1 = client.patch(
+        f"/api/v1/admin/tickets/{tk3.id}/assign",
+        headers=t_admin,
+        json={"assigned_employee_id": emp1.id},
+    )
+    assert res1.status_code == 200
+    assert len(notifications) == 1
+    assert notifications[0].user_id == cust.id
+    assert notifications[0].notification_type == "ticket_assigned"
+    assert tk3.ticket_code in notifications[0].message
+
+    # Re-submitting same employee -> must NOT create a duplicate notification
+    res2 = client.patch(
+        f"/api/v1/admin/tickets/{tk3.id}/assign",
+        headers=t_admin,
+        json={"assigned_employee_id": emp1.id},
+    )
+    assert res2.status_code == 200
+    assert len(notifications) == 1

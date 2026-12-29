@@ -1,6 +1,17 @@
 import type { LucideIcon } from "lucide-react";
 
-export type LanguageCode = "en" | "hi" | "mr" | "ta" | "bn";
+export type LanguageCode =
+  | "en"
+  | "hi"
+  | "mr"
+  | "ta"
+  | "te"
+  | "bn"
+  | "kn"
+  | "ml"
+  | "gu"
+  | "pa"
+  | "od";
 
 export interface LanguageOption {
   code: LanguageCode;
@@ -21,6 +32,8 @@ export interface NotificationItem {
   id: string;
   message: string;
   timestamp: string;
+  notificationType?: string;
+  isRead?: boolean;
 }
 
 export interface DashboardUser {
@@ -33,6 +46,7 @@ export type ComplaintStatus = "In Progress" | "Resolved" | "Pending";
 
 export interface CustomerComplaint {
   id: string;
+  ticketCode?: string;
   summary: string;
   orderId: string;
   status: ComplaintStatus;
@@ -41,7 +55,7 @@ export interface CustomerComplaint {
 
 export interface ChatMessage {
   id: string;
-  sender: "ai" | "user";
+  sender: "ai" | "user" | "employee";
   text: string;
   timestamp: string;
 }

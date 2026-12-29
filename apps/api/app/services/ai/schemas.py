@@ -16,6 +16,8 @@ class SarvamChatResult(BaseModel):
     content: str
     model: str
     finish_reason: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class TranslationResult(BaseModel):

@@ -18,19 +18,23 @@ import {
   RotateCcw,
   Send,
   Square,
+  Volume2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { LanguageSelector } from "@/components/ui/LanguageSelector";
 import { ApiError } from "@/lib/api/client";
+import type { LanguageCapability } from "@/lib/api/customer";
 import {
   fetchTicketMessages,
   sendCustomerAiChat,
+  speakCustomerText,
   transcribeCustomerVoice,
   type BackendChatMessage,
 } from "@/lib/api/customer-chat";
 import { clearAuthToken } from "@/lib/auth-storage";
+import { CUSTOMER_UI_EN, type CustomerUiDictionary } from "@/lib/i18n/customer-ui";
 import { CUSTOMER_LANGUAGES } from "@/lib/mock-customer-data";
 import type { ChatMessage, LanguageCode } from "@/types/dashboard";
 
@@ -38,7 +42,11 @@ interface CustomerChatModalProps {
   open: boolean;
   initialTopic?: string;
   language: LanguageCode;
+  spokenLanguage?: LanguageCode;
+  languages?: LanguageCapability[];
+  t?: CustomerUiDictionary;
   onLanguageChange: (code: LanguageCode) => void;
+  onSpokenLanguageChange?: (code: LanguageCode) => void;
   ticketId: string | null;
   onTicketIdChange: (ticketId: string | null) => void;
   onClose: () => void;
@@ -88,7 +96,12 @@ function formatTimestamp(iso?: string | null): string {
 function mapBackendMessage(msg: BackendChatMessage): ChatMessage {
   return {
     id: msg.id,
-    sender: msg.sender_role === "ai" ? "ai" : "user",
+    sender:
+      msg.sender_role === "ai"
+        ? "ai"
+        : msg.sender_role === "employee"
+        ? "employee"
+        : "user",
     text: msg.translated_text || msg.original_text,
     timestamp: formatTimestamp(msg.created_at),
   };
@@ -104,11 +117,34 @@ export function CustomerChatModal({
   open,
   initialTopic,
   language,
+  spokenLanguage = language,
+  languages,
+  t = CUSTOMER_UI_EN,
   onLanguageChange,
+  onSpokenLanguageChange,
   ticketId,
   onTicketIdChange,
   onClose,
 }: CustomerChatModalProps) {
+  const capabilityList: LanguageCapability[] =
+    languages && languages.length > 0
+      ? languages
+      : CUSTOMER_LANGUAGES.map((l) => ({
+          code: l.code,
+          bcp47: `${l.code}-IN`,
+          label: l.label,
+          chat: true,
+          translation: true,
+          stt: true,
+          tts: true,
+        }));
+  const chatOptions = capabilityList
+    .filter((l) => l.chat && l.translation)
+    .map((l) => ({ code: l.code as LanguageCode, label: l.label, greeting: "" }));
+  const spokenOptions = capabilityList.filter((l) => l.stt);
+  const quickPrompts = [t.quickPrompt1, t.quickPrompt2, t.quickPrompt3];
+  const responseCap = capabilityList.find((l) => l.code === language);
+  const spokenCap = capabilityList.find((l) => l.code === spokenLanguage);
   const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState(() =>
@@ -122,11 +158,17 @@ export function CustomerChatModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
   const [errorRetryable, setErrorRetryable] = useState(true);
+  const [loadingTtsId, setLoadingTtsId] = useState<string | null>(null);
+  const [playingTtsId, setPlayingTtsId] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const localIdRef = useRef(0);
+  const sendingRef = useRef(false);
   const skipNextHistoryLoadRef = useRef(false);
+  const ttsCacheRef = useRef<Map<string, Blob>>(new Map());
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeAudioUrlRef = useRef<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
@@ -143,11 +185,84 @@ export function CustomerChatModal({
     }
   };
 
+  const stopActiveAudio = () => {
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current.currentTime = 0;
+      activeAudioRef.current = null;
+    }
+    if (activeAudioUrlRef.current) {
+      URL.revokeObjectURL(activeAudioUrlRef.current);
+      activeAudioUrlRef.current = null;
+    }
+    setPlayingTtsId(null);
+  };
+
   useEffect(() => {
     return () => {
       stopMediaTracks();
+      stopActiveAudio();
     };
   }, []);
+
+  useEffect(() => {
+    if (open) return;
+    const id = setTimeout(() => {
+      stopActiveAudio();
+    }, 0);
+    return () => clearTimeout(id);
+  }, [open]);
+
+  const handleSpeakMessage = async (msgId: string, text: string) => {
+    if (playingTtsId === msgId) {
+      stopActiveAudio();
+      return;
+    }
+    if (loadingTtsId) return;
+
+    stopActiveAudio();
+    setLoadingTtsId(msgId);
+    setErrorMessage(null);
+    try {
+      const cacheKey = `${msgId}:${language}`;
+      let audioBlob = ttsCacheRef.current.get(cacheKey);
+      if (!audioBlob) {
+        audioBlob = await speakCustomerText(text, language);
+        ttsCacheRef.current.set(cacheKey, audioBlob);
+      }
+      const url = URL.createObjectURL(audioBlob);
+      const audio = new Audio(url);
+      activeAudioRef.current = audio;
+      activeAudioUrlRef.current = url;
+
+      audio.onended = () => {
+        if (activeAudioRef.current === audio) {
+          stopActiveAudio();
+        }
+      };
+      audio.onerror = () => {
+        if (activeAudioRef.current === audio) {
+          stopActiveAudio();
+        }
+        setErrorMessage("Unable to play synthesized audio in this browser.");
+      };
+      setPlayingTtsId(msgId);
+      setLoadingTtsId(null);
+      await audio.play();
+    } catch (err) {
+      setLoadingTtsId(null);
+      stopActiveAudio();
+      if (err instanceof ApiError && err.status === 401) {
+        clearAuthToken();
+        onClose();
+        router.replace("/login");
+        return;
+      }
+      setErrorMessage(
+        err instanceof ApiError ? err.message : "Voice synthesis unavailable."
+      );
+    }
+  };
 
   // Lock body scroll & close on Escape
   useEffect(() => {
@@ -217,7 +332,8 @@ export function CustomerChatModal({
 
   const sendMessage = async (text: string, isRetry = false) => {
     const trimmed = text.trim();
-    if (!trimmed || isSending) return;
+    if (!trimmed || isSending || sendingRef.current) return;
+    sendingRef.current = true;
 
     setErrorMessage(null);
     setFailedMessage(null);
@@ -231,7 +347,7 @@ export function CustomerChatModal({
         id: tempId,
         sender: "user",
         text: trimmed,
-        timestamp: "Sending…",
+        timestamp: t.sendingLabel,
       };
       setMessages((prev) => [...prev, optimisticUserMsg]);
       setInput("");
@@ -252,6 +368,7 @@ export function CustomerChatModal({
         message: trimmed,
         ticket_id: ticketId ?? undefined,
         preferred_language: language,
+        spoken_language: spokenLanguage,
       });
 
       if (response.ticket_id !== ticketId) {
@@ -425,7 +542,7 @@ export function CustomerChatModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          onClick={(e) => {
+          onClick={(e: React.MouseEvent<HTMLDivElement>) => {
             if (e.target === e.currentTarget) onClose();
           }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-dark-text/45 backdrop-blur-[2px] p-2 sm:p-4"
@@ -583,20 +700,46 @@ export function CustomerChatModal({
                       }`}
                     >
                       <p>{msg.text}</p>
-                      {msg.timestamp && (
-                        <span
-                          className={`mt-1 font-body text-[11px] inline-flex items-center gap-1 ${
-                            msg.sender === "user"
-                              ? "text-on-primary/80"
-                              : "text-secondary-text"
-                          }`}
-                        >
-                          {msg.sender === "ai" && (
-                            <CheckCircle2 className="h-3 w-3 text-accent" aria-hidden="true" />
-                          )}
-                          {msg.timestamp}
-                        </span>
-                      )}
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        {msg.timestamp && (
+                          <span
+                            className={`font-body text-[11px] inline-flex items-center gap-1 ${
+                              msg.sender === "user"
+                                ? "text-on-primary/80"
+                                : "text-secondary-text"
+                            }`}
+                          >
+                            {msg.sender === "ai" && (
+                              <CheckCircle2 className="h-3 w-3 text-accent" aria-hidden="true" />
+                            )}
+                            {msg.timestamp}
+                          </span>
+                        )}
+                        {msg.sender === "ai" && (
+                          <button
+                            type="button"
+                            disabled={loadingTtsId !== null && loadingTtsId !== msg.id}
+                            onClick={() => void handleSpeakMessage(msg.id, msg.text)}
+                            aria-label={
+                              playingTtsId === msg.id
+                                ? "Stop audio"
+                                : loadingTtsId === msg.id
+                                  ? "Loading audio"
+                                  : t.listen
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-border bg-background hover:border-primary text-[11px] font-label text-dark-text cursor-pointer disabled:opacity-50"
+                          >
+                            <Volume2 className="h-3 w-3" aria-hidden="true" />
+                            <span>
+                              {loadingTtsId === msg.id
+                                ? "Loading…"
+                                : playingTtsId === msg.id
+                                  ? "Stop"
+                                  : t.listen}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     </motion.div>
                   ))}
                 </AnimatePresence>

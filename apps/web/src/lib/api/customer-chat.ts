@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { ApiError, apiRequest } from "@/lib/api/client";
 import { getAuthToken } from "@/lib/auth-storage";
 
 export interface BackendChatMessage {
@@ -17,6 +17,7 @@ export interface CustomerAiChatRequestBody {
   message: string;
   ticket_id?: string;
   preferred_language: string;
+  spoken_language?: string;
 }
 
 export interface CustomerAiChatApiResponse {
@@ -59,7 +60,7 @@ export async function fetchTicketMessages(
 
 export interface VoiceTranscribeResponse {
   transcript: string;
-  language_code?: string | null;
+  detected_language?: string | null;
   model?: string | null;
 }
 
@@ -77,4 +78,35 @@ export async function transcribeCustomerVoice(
     headers: authHeaders(),
     body: formData,
   });
+}
+
+export async function speakCustomerText(
+  text: string,
+  languageCode: string
+): Promise<Blob> {
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000"
+  ).replace(/\/+$/, "");
+  const res = await fetch(`${baseUrl}/api/v1/customer/voice/speak`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders(),
+    },
+    body: JSON.stringify({
+      text,
+      language_code: languageCode,
+    }),
+  });
+  if (!res.ok) {
+    let message = "Unable to synthesize voice audio.";
+    try {
+      const errBody = (await res.json()) as { detail?: string };
+      if (errBody?.detail) message = errBody.detail;
+    } catch {
+      // Ignore non-JSON error bodies
+    }
+    throw new ApiError(message, res.status);
+  }
+  return res.blob();
 }

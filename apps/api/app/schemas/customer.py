@@ -11,6 +11,25 @@ class CustomerProfileUpdate(BaseModel):
     preferred_language: str | None = Field(
         default=None, min_length=2, max_length=16
     )
+    spoken_language: str | None = Field(
+        default=None, min_length=2, max_length=16
+    )
+
+
+class CustomerUiTranslateRequest(BaseModel):
+    """Batch UI string translation request backed by Sarvam mayura:v1."""
+
+    target_language: str = Field(..., min_length=2, max_length=16)
+    strings: dict[str, str] = Field(..., min_length=1, max_length=250)
+
+
+class CustomerUiTranslateResponse(BaseModel):
+    """Translated UI dictionary with fallback transparency."""
+
+    target_language: str
+    translations: dict[str, str]
+    translated: bool
+    partial_failure: bool = False
 
 
 class CustomerTicketCreateRequest(BaseModel):
@@ -43,11 +62,14 @@ class CustomerMessageCreateRequest(BaseModel):
 
 
 class CustomerAiChatRequest(BaseModel):
-    """Customer AI chat intake payload (placeholder until Sarvam AI milestone)."""
+    """Customer AI chat intake payload."""
 
     message: str = Field(..., min_length=1, max_length=5000)
     ticket_id: str | None = None
     preferred_language: str | None = Field(
+        default=None, min_length=2, max_length=16
+    )
+    spoken_language: str | None = Field(
         default=None, min_length=2, max_length=16
     )
 
@@ -78,4 +100,4 @@ class VoiceSpeakRequest(BaseModel):
 
     text: str = Field(..., min_length=1, max_length=1500)
     language_code: str = Field(default="en", min_length=2, max_length=16)
-    speaker: str = Field(default="shubh", min_length=1, max_length=64)
+    speaker: str = Field(default="aayan_hi_conversational", min_length=1, max_length=64)

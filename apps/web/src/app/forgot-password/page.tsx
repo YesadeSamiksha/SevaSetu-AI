@@ -1,34 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, KeyRound, Mail } from "lucide-react";
+import { ArrowLeft, Info, KeyRound } from "lucide-react";
 import { AuthShell } from "@/components/layout/AuthShell";
-import { Button } from "@/components/ui/Button";
-import { FormInput } from "@/components/ui/FormInput";
 
 export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [submitted, setSubmitted] = useState(false);
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setError("Email address is required.");
-      setSubmitted(false);
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setError("Please enter a valid email address.");
-      setSubmitted(false);
-      return;
-    }
-    setError(undefined);
-    setSubmitted(true);
-  };
-
   return (
     <AuthShell topActionLabel="Sign in" topActionHref="/login">
       <div className="flex flex-col gap-2 text-center items-center">
@@ -36,52 +12,27 @@ export default function ForgotPasswordPage() {
           <KeyRound className="h-5 w-5" aria-hidden="true" />
         </div>
         <h1 className="font-headline text-headline-md text-dark-text">
-          Reset your password
+          Password reset unavailable
         </h1>
         <p className="font-body text-body-md text-secondary-text text-pretty">
-          Enter the email associated with your account and we will send a
-          password reset link.
+          Self-service password reset via email is not enabled in this
+          environment.
         </p>
       </div>
 
-      <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
-        <FormInput
-          id="reset-email"
-          label="Email"
-          type="email"
-          icon={Mail}
-          autoComplete="email"
-          inputMode="email"
-          placeholder="you@company.com"
-          value={email}
-          onChange={(e) => {
-            setEmail(e.target.value);
-            if (error) setError(undefined);
-          }}
-          error={error}
-          required
+      <div
+        role="status"
+        className="p-4 rounded bg-surface-subtle text-dark-text border border-border flex items-start gap-3"
+      >
+        <Info
+          className="h-5 w-5 text-primary shrink-0 mt-0.5"
+          aria-hidden="true"
         />
-
-        <Button type="submit" variant="primary" size="lg" className="mt-1 w-full">
-          Send reset link
-        </Button>
-      </form>
-
-      {submitted && (
-        <div
-          role="status"
-          className="p-4 rounded bg-success-container text-on-success-container border border-border flex items-start gap-3"
-        >
-          <CheckCircle2
-            className="h-5 w-5 text-accent-text shrink-0 mt-0.5"
-            aria-hidden="true"
-          />
-          <p className="font-body text-body-sm">
-            If an account exists for that email, a reset link has been sent.
-            Please check your inbox. (UI preview only — no email is sent.)
-          </p>
-        </div>
-      )}
+        <p className="font-body text-body-sm text-secondary-text">
+          Please contact your organization&apos;s support administrator to
+          recover or update your account credentials.
+        </p>
+      </div>
 
       <div className="pt-4 border-t border-border text-center">
         <Link

@@ -39,6 +39,13 @@ class TicketRepository:
             "suggested_policy": payload.suggested_policy,
             "suggested_reply": payload.suggested_reply,
             "confidence_score": payload.confidence_score,
+            "classification_source": payload.classification_source,
+            "department": payload.department,
+            "required_skills": payload.required_skills,
+            "required_qualifications": payload.required_qualifications,
+            "assignment_status": payload.assignment_status,
+            "assignment_reason": payload.assignment_reason,
+            "assignment_history": payload.assignment_history,
             "created_at": now,
             "updated_at": now,
         }
@@ -422,6 +429,98 @@ class TicketRepository:
         query: dict[str, object] = {"assigned_employee_id": employee_id}
         if status is not None:
             query["status"] = status.value
+        if priority is not None:
+            query["priority"] = priority.value
+        return int(await self._collection.count_documents(query))
+
+    async def list_employee_queue(
+        self,
+        employee_id: str,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        include_unassigned: bool = True,
+        skip: int = 0,
+        limit: int = 20,
+    ) -> list[TicketDocument]:
+        if not include_unassigned:
+            return await self.list_by_employee(
+                employee_id=employee_id,
+                status=status,
+                priority=priority,
+                skip=skip,
+                limit=limit,
+            )
+        if status is not None:
+            query: dict[str, object] = {
+                "status": status.value,
+                "$or": (
+                    [
+                        {"assigned_employee_id": employee_id},
+                        {"assigned_employee_id": None},
+                    ]
+                    if status == TicketStatus.OPEN
+                    else [{"assigned_employee_id": employee_id}]
+                ),
+            }
+        else:
+            query = {
+                "$or": [
+                    {"assigned_employee_id": employee_id},
+                    {
+                        "assigned_employee_id": None,
+                        "status": TicketStatus.OPEN.value,
+                    },
+                ]
+            }
+        if priority is not None:
+            query["priority"] = priority.value
+        cursor = (
+            self._collection.find(query)
+            .sort("created_at", DESCENDING)
+            .skip(skip)
+            .limit(limit)
+        )
+        docs = await cursor.to_list(length=limit)
+        return [
+            TicketDocument.model_validate(serialize_document(doc))
+            for doc in docs
+        ]
+
+    async def count_employee_queue(
+        self,
+        employee_id: str,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        include_unassigned: bool = True,
+    ) -> int:
+        if not include_unassigned:
+            return await self.count_by_employee(
+                employee_id=employee_id,
+                status=status,
+                priority=priority,
+            )
+        if status is not None:
+            query: dict[str, object] = {
+                "status": status.value,
+                "$or": (
+                    [
+                        {"assigned_employee_id": employee_id},
+                        {"assigned_employee_id": None},
+                    ]
+                    if status == TicketStatus.OPEN
+                    else [{"assigned_employee_id": employee_id}]
+                ),
+            }
+        else:
+            query = {
+                "$or": [
+                    {"assigned_employee_id": employee_id},
+                    {
+                        "assigned_employee_id": None,
+                        "status": TicketStatus.OPEN.value,
+                    },
+                ]
+            }
         if priority is not None:
             query["priority"] = priority.value
         return int(await self._collection.count_documents(query))

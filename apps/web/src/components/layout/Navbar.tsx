@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -15,6 +15,15 @@ const navLinks = [
 
 export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [mobileOpen]);
 
   return (
     <header className="sticky top-0 z-30 bg-surface border-b border-border">
@@ -42,6 +51,9 @@ export function Navbar() {
         </nav>
 
         <div className="hidden md:flex items-center gap-3">
+          <LinkButton href="/widget" variant="secondary" size="sm">
+            Try Widget
+          </LinkButton>
           <LinkButton href="/login" variant="tertiary" size="sm">
             Sign In
           </LinkButton>
@@ -78,6 +90,14 @@ export function Navbar() {
             </a>
           ))}
           <div className="pt-3 border-t border-border flex flex-col gap-2">
+            <LinkButton
+              href="/widget"
+              variant="secondary"
+              size="lg"
+              className="w-full"
+            >
+              Try Live Widget
+            </LinkButton>
             <LinkButton
               href="/login"
               variant="secondary"

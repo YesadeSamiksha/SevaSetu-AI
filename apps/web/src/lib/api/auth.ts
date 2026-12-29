@@ -8,7 +8,16 @@ export interface AuthUser {
   email: string;
   role: BackendUserRole;
   preferred_language: string;
+  spoken_language?: string;
   is_active: boolean;
+  department?: string;
+  skills?: string[];
+  qualifications?: string[];
+  experience_years?: number;
+  languages?: string[];
+  language_proficiency?: Record<string, string>;
+  is_available?: boolean;
+  max_capacity?: number;
   created_at: string;
   updated_at: string;
 }
@@ -85,7 +94,7 @@ export function getDashboardPathForRole(role: BackendUserRole): string {
     case "employee":
       return "/employee/dashboard";
     case "admin":
-      return "/admin/dashboard";
+      return "/login";
   }
 }
 

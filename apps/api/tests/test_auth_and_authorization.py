@@ -132,30 +132,35 @@ def test_register_customer_employee_and_block_admin(auth_client) -> None:
     )
     assert dup.status_code == 409
 
-    # Public admin registration is rejected with 422
-    admin_attempt = client.post(
-        "/api/v1/auth/register",
-        json={
-            "full_name": "Fake Admin",
-            "email": "fakeadmin@example.com",
-            "password": "StrongPassword123",
-            "role": "admin",
-        },
-    )
-    assert admin_attempt.status_code == 422
+    # Public admin and employee registration are rejected with 422
+    for forbidden_role in ("admin", "employee"):
+        attempt = client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": f"Fake {forbidden_role}",
+                "email": f"fake_{forbidden_role}@example.com",
+                "password": "StrongPassword123",
+                "role": forbidden_role,
+            },
+        )
+        assert attempt.status_code == 422
 
 
 def test_login_me_logout_and_invalid_tokens(auth_client) -> None:
-    client, _ = auth_client
+    client, repo = auth_client
 
-    client.post(
-        "/api/v1/auth/register",
-        json={
-            "full_name": "Priya Sharma",
-            "email": "priya@example.com",
-            "password": "EmployeePass123",
-            "role": "employee",
-        },
+    now = utc_now()
+    emp_id = str(ObjectId())
+    repo._users[emp_id] = UserInDB(
+        id=emp_id,
+        full_name="Priya Sharma",
+        email="priya@example.com",
+        password_hash=hash_password("EmployeePass123"),
+        role=UserRole.EMPLOYEE,
+        preferred_language="en",
+        is_active=True,
+        created_at=now,
+        updated_at=now,
     )
 
     # Wrong password -> 401
@@ -342,5 +347,53 @@ def test_startup_refuses_missing_or_insecure_production_jwt_secret(
     with pytest.raises(RuntimeError, match="Insecure JWT_SECRET_KEY for production"):
         with TestClient(app):
             pass
+
+    get_settings.cache_clear()
+
+
+def test_startup_rejects_wildcard_cors_and_missing_production_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "a-strong-production-secret-key-32-chars")
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("CORS_ORIGINS", "*")
+    get_settings.cache_clear()
+    with pytest.raises(RuntimeError, match="Wildcard '\\*' is not allowed"):
+        with TestClient(app):
+            pass
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("CORS_ORIGINS", "https://demo.sevasetu.example")
+    monkeypatch.setenv("MONGODB_URI", "")
+    monkeypatch.setenv("SARVAM_API_KEY", "")
+    get_settings.cache_clear()
+    with pytest.raises(
+        RuntimeError, match="Missing required production environment settings"
+    ):
+        with TestClient(app):
+            pass
+
+    get_settings.cache_clear()
+
+
+def test_health_endpoints_do_not_leak_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-for-unit-tests-32chars")
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:3000")
+    monkeypatch.setenv("MONGODB_URI", "")
+    get_settings.cache_clear()
+
+    with TestClient(app) as client:
+        health_res = client.get("/health")
+        assert health_res.status_code == 200
+        assert health_res.json()["status"] == "ok"
+
+        db_res = client.get("/health/db")
+        assert db_res.status_code == 503
+        body = db_res.json()
+        assert body["connected"] is False
+        assert "mongodb+srv" not in body["detail"].lower()
 
     get_settings.cache_clear()

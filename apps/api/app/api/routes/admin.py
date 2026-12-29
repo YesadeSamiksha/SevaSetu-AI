@@ -12,11 +12,13 @@ from app.api.dependencies.repositories import (
     get_audit_repository,
     get_internal_note_repository,
     get_message_repository,
+    get_notification_repository,
     get_sla_policy_repository,
     get_ticket_repository,
 )
 from app.db.serialization import to_object_id
 from app.models.audit_log import AuditLogCreate
+from app.models.notification import NotificationCreate
 from app.models.sla_policy import (
     SlaPolicyCreate,
     SlaPolicyDocument,
@@ -32,6 +34,7 @@ from app.models.user import UserPublic, UserRole, UserUpdate
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.internal_note_repository import InternalNoteRepository
 from app.repositories.message_repository import MessageRepository
+from app.repositories.notification_repository import NotificationRepository
 from app.repositories.sla_policy_repository import SlaPolicyRepository
 from app.repositories.ticket_repository import TicketRepository
 from app.repositories.user_repository import UserRepository
@@ -369,6 +372,9 @@ async def assign_ticket(
     ticket_repo: TicketRepository = Depends(get_ticket_repository),
     user_repo: UserRepository = Depends(get_user_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
+    notification_repo: NotificationRepository = Depends(
+        get_notification_repository
+    ),
 ) -> TicketDocument:
     """Assign, reassign, or explicitly unassign a ticket."""
     try:
@@ -464,6 +470,17 @@ async def assign_ticket(
             },
         )
     )
+    if employee.id != previous_employee_id:
+        await notification_repo.create(
+            NotificationCreate(
+                user_id=ticket.customer_id,
+                message=(
+                    f"Your ticket {ticket.ticket_code} has been assigned to "
+                    f"{employee.full_name}."
+                ),
+                notification_type="ticket_assigned",
+            )
+        )
     return updated
 
 

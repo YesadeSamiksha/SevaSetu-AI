@@ -54,3 +54,13 @@ class SarvamProviderError(SarvamServiceError):
 
     def __init__(self, message: str = "AI provider is temporarily unavailable.") -> None:
         super().__init__(message, status_code=502)
+
+
+class SarvamDisabledError(SarvamServiceError):
+    """Raised when Sarvam AI or a specific operation is disabled by configuration."""
+
+    def __init__(
+        self,
+        message: str = "This AI feature is currently disabled by system configuration.",
+    ) -> None:
+        super().__init__(message, status_code=503)

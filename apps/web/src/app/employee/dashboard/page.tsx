@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   Clock,
@@ -11,64 +12,218 @@ import {
 import { toast } from "sonner";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { getInitials } from "@/lib/api/auth";
+import { getInitials, type AuthUser } from "@/lib/api/auth";
+import { ApiError } from "@/lib/api/client";
+import type {
+  BackendTicketStatus,
+  CustomerNotification,
+  CustomerTicket,
+} from "@/lib/api/customer";
+import {
+  createEmployeeInternalNote,
+  fetchEmployeeActivity,
+  fetchEmployeeDashboardSummary,
+  fetchEmployeeNotifications,
+  fetchEmployeeTicketAiContext,
+  fetchEmployeeTickets,
+  markEmployeeNotificationRead,
+  sendEmployeeReply,
+  updateEmployeeProfile,
+  updateEmployeeTicketStatus,
+  type EmployeeAiContextResponse,
+  type EmployeeAuditLog,
+  type EmployeeDashboardSummary,
+  type EmployeeProfileUpdatePayload,
+} from "@/lib/api/employee";
+import { clearAuthToken } from "@/lib/auth-storage";
 import { EmployeeSummaryCards } from "@/components/employee/EmployeeSummaryCards";
-import { EmployeeTicketQueue } from "@/components/employee/EmployeeTicketQueue";
+import {
+  EmployeeTicketQueue,
+  formatSlaCountdown,
+} from "@/components/employee/EmployeeTicketQueue";
 import { EmployeeRecentActivity } from "@/components/employee/EmployeeRecentActivity";
 import { EmployeeAiCopilotPanel } from "@/components/employee/EmployeeAiCopilotPanel";
-import {
-  EMPLOYEE_NOTIFICATIONS,
-  INITIAL_EMPLOYEE_ACTIVITY,
-  INITIAL_EMPLOYEE_TICKETS,
-} from "@/lib/mock-employee-data";
+import { EmployeeProfileModal } from "@/components/employee/EmployeeProfileModal";
+import { LiveQueuePanel } from "@/components/employee/LiveQueuePanel";
 import type {
-  EmployeeActivityItem,
-  EmployeeTicket,
+  NotificationItem,
   SidebarNavItem,
 } from "@/types/dashboard";
+
+function mapEmployeeNotification(n: CustomerNotification): NotificationItem {
+  return {
+    id: n.id,
+    message: n.message,
+    timestamp: new Date(n.created_at).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    isRead: n.is_read,
+    notificationType: n.notification_type,
+  };
+}
 
 export default function EmployeeDashboardPage() {
   return (
     <AuthGuard requiredRole="employee">
-      {(authUser) => (
-        <EmployeeDashboardContent
-          user={{
-            initials: getInitials(authUser.full_name),
-            name: authUser.full_name,
-            roleLabel: "Support Specialist",
-          }}
-        />
-      )}
+      {(authUser) => <EmployeeDashboardContent initialProfile={authUser} />}
     </AuthGuard>
   );
 }
 
 function EmployeeDashboardContent({
-  user,
+  initialProfile,
 }: {
-  user: { initials: string; name: string; roleLabel: string };
+  initialProfile: AuthUser;
 }) {
+  const router = useRouter();
+  const [profile, setProfile] = useState<AuthUser>(initialProfile);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [activeNavId, setActiveNavId] = useState("assigned");
-  const [tickets, setTickets] = useState<EmployeeTicket[]>(
-    INITIAL_EMPLOYEE_TICKETS
-  );
-  const [activity, setActivity] = useState<EmployeeActivityItem[]>(
-    INITIAL_EMPLOYEE_ACTIVITY
-  );
+  const [summary, setSummary] = useState<EmployeeDashboardSummary | null>(null);
+  const [tickets, setTickets] = useState<CustomerTicket[]>([]);
+  const [activity, setActivity] = useState<EmployeeAuditLog[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const [activeTab, setActiveTab] = useState<"pending" | "resolved">("pending");
-  const [selectedTicketId, setSelectedTicketId] = useState<string>(
-    INITIAL_EMPLOYEE_TICKETS[0].id
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [ticketContext, setTicketContext] =
+    useState<EmployeeAiContextResponse | null>(null);
+  const [isLoadingContext, setIsLoadingContext] = useState(false);
+  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [isAddingNote, setIsAddingNote] = useState(false);
+  const [isSendingReply, setIsSendingReply] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
+  const [notificationsError, setNotificationsError] = useState<string | null>(
+    null
   );
+  const markingNotifIdsRef = useRef<Set<string>>(new Set());
+
+  const handleAuthOrError = useCallback(
+    (err: unknown, fallback: string): string | null => {
+      if (err instanceof ApiError && err.status === 401) {
+        clearAuthToken();
+        router.replace("/login");
+        return null;
+      }
+      return err instanceof ApiError ? err.message : fallback;
+    },
+    [router]
+  );
+
+  const refreshAll = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [sumRes, tickRes, actRes] = await Promise.all([
+        fetchEmployeeDashboardSummary(),
+        fetchEmployeeTickets(false),
+        fetchEmployeeActivity(20),
+      ]);
+      const items = tickRes as unknown as CustomerTicket[];
+      setSummary(sumRes);
+      setTickets(items);
+      setActivity(actRes);
+      setSelectedTicketId((prev) =>
+        prev && items.some((t) => t.id === prev)
+          ? prev
+          : items[0]?.id ?? null
+      );
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to load employee workspace.");
+      if (msg) setLoadError(msg);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [handleAuthOrError]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      fetchEmployeeDashboardSummary(),
+      fetchEmployeeTickets(false),
+      fetchEmployeeActivity(20),
+      fetchEmployeeNotifications(),
+    ])
+      .then(([sumRes, tickRes, actRes, notifRes]) => {
+        if (cancelled) return;
+        const items = tickRes as unknown as CustomerTicket[];
+        setSummary(sumRes);
+        setTickets(items);
+        setActivity(actRes);
+        setNotifications(notifRes.map(mapEmployeeNotification));
+        setNotificationsError(null);
+        setSelectedTicketId(items[0]?.id ?? null);
+        setLoadError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const msg = handleAuthOrError(err, "Unable to load employee workspace.");
+        if (msg) {
+          setLoadError(msg);
+          setNotificationsError(msg);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+          setNotificationsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [handleAuthOrError]);
+
+  useEffect(() => {
+    if (!selectedTicketId) {
+      return;
+    }
+    let cancelled = false;
+    fetchEmployeeTicketAiContext(selectedTicketId, false)
+      .then((ctx) => {
+        if (!cancelled) {
+          setTicketContext(ctx);
+          setActionError(null);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const msg = handleAuthOrError(err, "Unable to load ticket context.");
+        if (msg) setActionError(msg);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingContext(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTicketId, handleAuthOrError]);
 
   const selectedTicket =
-    tickets.find((t) => t.id === selectedTicketId) ?? tickets[0];
+    tickets.find((t) => t.id === selectedTicketId) ?? null;
 
-  const resolvedDelta =
-    tickets.filter((t) => t.status === "Resolved").length -
-    INITIAL_EMPLOYEE_TICKETS.filter((t) => t.status === "Resolved").length;
+  const activeCount = summary
+    ? summary.open_count + summary.in_progress_count + summary.pending_count
+    : tickets.filter((t) => t.status !== "resolved" && t.status !== "closed")
+        .length;
+  const resolvedCount = summary
+    ? summary.resolved_count
+    : tickets.filter((t) => t.status === "resolved" || t.status === "closed")
+        .length;
+  const urgentCount = summary ? summary.urgent_count : 0;
+  const totalAssigned = summary ? summary.total_assigned : tickets.length;
 
-  const pendingCount = 14 - resolvedDelta;
-  const resolvedCount = 23 + resolvedDelta;
+  const nextActiveTicket = tickets.find(
+    (t) => t.status !== "resolved" && t.status !== "closed"
+  );
+  const nextSla = nextActiveTicket
+    ? formatSlaCountdown(nextActiveTicket.sla_deadline)
+    : { label: "None", urgent: false };
 
   const navItems: SidebarNavItem[] = [
     {
@@ -76,20 +231,20 @@ function EmployeeDashboardContent({
       label: "Assigned Tickets",
       href: "#queue",
       icon: Inbox,
-      badge: pendingCount,
+      badge: activeCount,
       badgeTone: "primary",
     },
     {
       id: "pending",
-      label: "Pending Queue",
+      label: "Active Queue",
       href: "#queue",
       icon: Clock,
-      badge: Math.max(0, 9 - resolvedDelta),
+      badge: activeCount,
       badgeTone: "neutral",
     },
     {
       id: "resolved",
-      label: "Resolved Today",
+      label: "Resolved",
       href: "#queue",
       icon: CheckCircle2,
       badge: resolvedCount,
@@ -99,24 +254,115 @@ function EmployeeDashboardContent({
     { id: "activity", label: "Recent Activity", href: "#activity", icon: History },
   ];
 
-  const handleApplyResolution = (ticketId: string, editedReply: string) => {
-    setTickets((prev) =>
-      prev.map((t) =>
-        t.id === ticketId
-          ? { ...t, status: "Resolved", slaTimer: "Met", draftReply: editedReply }
-          : t
-      )
-    );
-    const newActivity: EmployeeActivityItem = {
-      id: `act-${activity.length + 1}`,
-      type: "resolved",
-      ticketId,
-      description: "resolved using AI-assisted reply.",
-      actor: `By ${user.name}`,
-      timestamp: "Just now",
-    };
-    setActivity((prev) => [newActivity, ...prev]);
-    toast.success(`Resolution applied to ${ticketId}`);
+  const dashboardUser = {
+    initials: getInitials(profile.full_name),
+    name: profile.full_name,
+    roleLabel: "Support Specialist",
+  };
+
+  const handleMarkNotificationRead = async (id: string) => {
+    if (markingNotifIdsRef.current.has(id)) return;
+    markingNotifIdsRef.current.add(id);
+    try {
+      await markEmployeeNotificationRead(id);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+      );
+    } catch (err) {
+      handleAuthOrError(err, "Unable to mark notification as read.");
+    } finally {
+      markingNotifIdsRef.current.delete(id);
+    }
+  };
+
+  const handleGenerateAiSuggestion = async (ticketId: string) => {
+    setIsGeneratingAi(true);
+    setActionError(null);
+    try {
+      const ctx = await fetchEmployeeTicketAiContext(ticketId, true);
+      setTicketContext(ctx);
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to generate AI suggestion.");
+      if (msg) setActionError(msg);
+    } finally {
+      setIsGeneratingAi(false);
+    }
+  };
+
+  const handleUpdateStatus = async (
+    ticketId: string,
+    nextStatus: BackendTicketStatus
+  ) => {
+    setIsUpdatingStatus(true);
+    setActionError(null);
+    try {
+      await updateEmployeeTicketStatus(ticketId, nextStatus);
+      toast.success(`Ticket status updated to ${nextStatus.replace("_", " ")}`);
+      await refreshAll();
+      const ctx = await fetchEmployeeTicketAiContext(ticketId, false);
+      setTicketContext(ctx);
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to update ticket status.");
+      if (msg) setActionError(msg);
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
+
+  const handleAddInternalNote = async (
+    ticketId: string,
+    noteText: string
+  ): Promise<boolean> => {
+    setIsAddingNote(true);
+    setActionError(null);
+    try {
+      await createEmployeeInternalNote(ticketId, noteText);
+      toast.success("Internal note added");
+      const ctx = await fetchEmployeeTicketAiContext(ticketId, false);
+      setTicketContext(ctx);
+      return true;
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to add internal note.");
+      if (msg) setActionError(msg);
+      return false;
+    } finally {
+      setIsAddingNote(false);
+    }
+  };
+
+  const handleSendReply = async (
+    ticketId: string,
+    replyText: string
+  ): Promise<boolean> => {
+    setIsSendingReply(true);
+    setActionError(null);
+    try {
+      await sendEmployeeReply(ticketId, replyText, true);
+      toast.success("Reply sent to customer");
+      const ctx = await fetchEmployeeTicketAiContext(ticketId, false);
+      setTicketContext(ctx);
+      return true;
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to send reply.");
+      if (msg) setActionError(msg);
+      return false;
+    } finally {
+      setIsSendingReply(false);
+    }
+  };
+
+  const handleSaveProfile = async (
+    payload: EmployeeProfileUpdatePayload
+  ): Promise<string | null> => {
+    try {
+      const updated = await updateEmployeeProfile(payload);
+      setProfile(updated);
+      toast.success("Routing profile updated");
+      return null;
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to update profile.");
+      return msg;
+    }
   };
 
   return (
@@ -129,47 +375,83 @@ function EmployeeDashboardContent({
         if (id === "pending") setActiveTab("pending");
         if (id === "resolved") setActiveTab("resolved");
       }}
-      user={user}
-      notifications={EMPLOYEE_NOTIFICATIONS}
+      user={dashboardUser}
+      onOpenProfile={() => setProfileModalOpen(true)}
+      notifications={notifications}
+      notificationsLoading={notificationsLoading}
+      notificationsError={notificationsError}
+      onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
       headerRight={
-        <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
-          <span
-            className="w-1.5 h-1.5 rounded-full bg-accent"
-            aria-hidden="true"
-          />
-          <span>Online • Billing &amp; Logistics</span>
+        <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-background border border-border font-label text-label-sm text-secondary-text">
+          <span className="w-2 h-2 rounded-full bg-accent" aria-hidden="true" />
+          Live Queue
         </span>
       }
     >
+      <LiveQueuePanel />
+
       <EmployeeSummaryCards
-        pendingCount={pendingCount}
+        pendingCount={activeCount}
         resolvedCount={resolvedCount}
-        nextSlaTimer={
-          selectedTicket.status === "Resolved" ? "Met" : selectedTicket.slaTimer
-        }
-        nextSlaTicketId={selectedTicket.id}
+        urgentCount={urgentCount}
+        totalAssigned={totalAssigned}
+        nextSlaTimer={nextSla.label}
+        nextSlaTicketCode={nextActiveTicket?.ticket_code ?? "—"}
       />
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        <section id="queue" className="xl:col-span-7 flex flex-col gap-4">
+      <div id="queue" className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-7 flex flex-col gap-6">
           <EmployeeTicketQueue
             tickets={tickets}
             activeTab={activeTab}
             onTabChange={setActiveTab}
-            pendingCountLabel={pendingCount}
+            pendingCountLabel={activeCount}
             resolvedCountLabel={resolvedCount}
-            selectedTicketId={selectedTicket.id}
-            onSelectTicket={(ticket) => setSelectedTicketId(ticket.id)}
+            selectedTicketId={selectedTicketId}
+            onSelectTicket={(ticket) => {
+              setIsLoadingContext(true);
+              setActionError(null);
+              setSelectedTicketId(ticket.id);
+            }}
+            isLoading={isLoading}
+            errorMessage={loadError}
+            onRetry={() => void refreshAll()}
           />
-          <EmployeeRecentActivity items={activity} />
-        </section>
+          <EmployeeRecentActivity items={activity} isLoading={isLoading} />
+        </div>
 
         <EmployeeAiCopilotPanel
-          key={selectedTicket.id}
+          key={selectedTicket?.id ?? "none"}
           ticket={selectedTicket}
-          onApplyResolution={handleApplyResolution}
+          context={selectedTicketId ? ticketContext : null}
+          isLoadingContext={
+            isLoadingContext ||
+            Boolean(
+              selectedTicketId &&
+                ticketContext?.ticket?.id !== selectedTicketId &&
+                !actionError
+            )
+          }
+          isGeneratingAi={isGeneratingAi}
+          isUpdatingStatus={isUpdatingStatus}
+          isAddingNote={isAddingNote}
+          isSendingReply={isSendingReply}
+          actionError={actionError}
+          onGenerateAiSuggestion={(id) => void handleGenerateAiSuggestion(id)}
+          onUpdateStatus={(id, status) => void handleUpdateStatus(id, status)}
+          onAddInternalNote={handleAddInternalNote}
+          onSendReply={handleSendReply}
         />
       </div>
+
+      {profileModalOpen && (
+        <EmployeeProfileModal
+          open={profileModalOpen}
+          profile={profile}
+          onClose={() => setProfileModalOpen(false)}
+          onSave={handleSaveProfile}
+        />
+      )}
     </DashboardShell>
   );
 }
