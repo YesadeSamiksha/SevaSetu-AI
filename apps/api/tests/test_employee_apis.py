@@ -387,13 +387,12 @@ def test_employee_tickets_filtering_and_assignment_guard(employee_env) -> None:
     assert res.json()["total"] == 1
     assert res.json()["items"][0]["ticket_code"] == "#SS-4821"
 
-    # Cannot access another employee's ticket
-    assert (
-        client.get(
-            f"/api/v1/employee/tickets/{other_ticket.id}", headers=t_emp1
-        ).status_code
-        == 403
+    # Active employees can read/peek at another employee's ticket for team visibility
+    peek_res = client.get(
+        f"/api/v1/employee/tickets/{other_ticket.id}", headers=t_emp1
     )
+    assert peek_res.status_code == 200
+    assert peek_res.json()["ticket_code"] == "#SS-4900"
     assert (
         client.get(
             f"/api/v1/employee/tickets/{ObjectId()}", headers=t_emp1
@@ -468,10 +467,18 @@ def test_internal_notes_privacy_and_isolation(employee_env) -> None:
         ).status_code
         == 403
     )
-    # Other employee cannot access unassigned ticket notes
+    # Teammate employees can read internal notes for handoff visibility
+    peek_notes = client.get(
+        f"/api/v1/employee/tickets/{ticket1.id}/notes", headers=t_emp2
+    )
+    assert peek_notes.status_code == 200
+    assert len(peek_notes.json()) == 1
+    # Teammate employees still cannot post internal notes onto another agent's ticket
     assert (
-        client.get(
-            f"/api/v1/employee/tickets/{ticket1.id}/notes", headers=t_emp2
+        client.post(
+            f"/api/v1/employee/tickets/{ticket1.id}/notes",
+            headers=t_emp2,
+            json={"note_text": "Unauthorized write attempt."},
         ).status_code
         == 403
     )
