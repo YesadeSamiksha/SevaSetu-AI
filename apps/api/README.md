@@ -6,7 +6,7 @@ FastAPI + async PyMongo backend for Seva Setu AI.
 
 1. Create and activate the virtual environment:
    ```powershell
-   cd "d:\Samiksha Folder\internship\SevaSetu-AI\apps\api"
+   cd apps\api
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
    ```
@@ -36,7 +36,7 @@ uvicorn app.main:app --reload --port 8000
 
 1. **`users`** (`app/models/user.py`)
    - Stores platform accounts (`customer`, `employee`, `admin`).
-   - Public registration restricts roles to `customer` and `employee`.
+   - Public registration creates `customer` accounts only.
    - `UserPublic` excludes `password_hash` from API responses.
 2. **`tickets`** (`app/models/ticket.py`)
    - Stores customer complaints, priority (`low`, `medium`, `high`, `urgent`), lifecycle status (`open`, `assigned`, `in_progress`, `pending`, `resolved`, `closed`), `sla_deadline`, and AI triage fields (`ai_summary`, `suggested_policy`, `suggested_reply`, `confidence_score`).
@@ -71,7 +71,7 @@ Initialized idempotently on startup after MongoDB connects:
 ## Running Tests
 
 ```powershell
-cd "d:\Samiksha Folder\internship\SevaSetu-AI\apps\api"
+cd apps\api
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
@@ -85,7 +85,7 @@ cd "d:\Samiksha Folder\internship\SevaSetu-AI\apps\api"
   - `get_current_user`: Validates Bearer JWT and fetches the active user from MongoDB.
   - `require_customer`, `require_employee`, `require_admin`: Enforce role-based access (`403 Forbidden` on mismatch).
 - **Endpoints:**
-  - `POST /api/v1/auth/register` (public `customer` / `employee` only; `admin` blocked)
+  - `POST /api/v1/auth/register` (creates `customer` accounts only; `employee` and `admin` are rejected)
   - `POST /api/v1/auth/login`
   - `GET /api/v1/auth/me`
   - `POST /api/v1/auth/logout` (stateless acknowledgement only; does **not** maintain a server-side token revocation blocklist — clients must discard the JWT)
@@ -140,8 +140,9 @@ All routes require `Authorization: Bearer <token>` with role `employee` and enfo
 - **Internal Notes (`internal_notes` collection):**
   - `POST /api/v1/employee/tickets/{ticket_id}/notes` (`{"note_text": "Verified payment log."}`)
   - `GET /api/v1/employee/tickets/{ticket_id}/notes` — Stored in a dedicated `internal_notes` collection, isolated from customer-visible `messages`.
-- **AI Copilot Context (Placeholder):**
-  - `GET /api/v1/employee/tickets/{ticket_id}/ai-context` — Returns structured ticket metadata and conversation history (`"ai_integrated": false`).
+- **AI Copilot:**
+  - `GET /api/v1/employee/tickets/{ticket_id}/ai-context` — Returns ticket details and conversation history. Add `?include_suggestions=true` for a `sarvam-105b` summary, reply draft and next actions.
+  - `POST /api/v1/employee/ai/transform` — Polishes, rephrases or expands a reply, or summarizes the chat into a note.
 
 ---
 

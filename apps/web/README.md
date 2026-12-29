@@ -1,36 +1,26 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Seva Setu AI: website (`apps/web`)
 
-## Getting Started
+The Next.js app for Seva Setu AI: customer portal, agent inbox, admin dashboard and the embeddable chat widget.
 
-First, run the development server:
-
-```bash
+```powershell
+npm install
+Set-Content .env.local "NEXT_PUBLIC_API_BASE_URL=http://localhost:8000"
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. The server in [`apps/api`](../api) must be running too.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Page | What it is for |
+|---|---|
+| `/widget` | Customer chat, no login |
+| `/login`, `/register` | Sign in, or create a customer account |
+| `/customer/dashboard` | Complaints, AI chat and voice |
+| `/employee/dashboard` | Shared inbox for support agents |
+| `/admin/dashboard` | Complaint trends and the widget code to copy |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**Optional demo buttons.** The login page shows one-click demo sign-ins when these are set in the deployment settings. Use demo-only accounts, because the browser can read these values. Never commit them.
 
-## Learn More
+- `NEXT_PUBLIC_DEMO_EMPLOYEE_EMAIL`, `NEXT_PUBLIC_DEMO_EMPLOYEE_PASSWORD`
+- `NEXT_PUBLIC_DEMO_ADMIN_EMAIL`, `NEXT_PUBLIC_DEMO_ADMIN_PASSWORD`
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See the [main README](../../README.md) for the full project.
