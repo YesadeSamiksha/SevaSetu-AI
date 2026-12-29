@@ -2,8 +2,16 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.api.dependencies.ai import get_chat_service
-from app.api.dependencies.auth import get_user_repository, require_employee
+from app.api.dependencies.ai import (
+    get_chat_service,
+    get_sarvam_control_service,
+    get_translation_service,
+)
+from app.api.dependencies.auth import (
+    get_user_repository,
+    require_employee,
+    to_public_user,
+)
 from app.api.dependencies.repositories import (
     get_audit_repository,
     get_internal_note_repository,
@@ -14,7 +22,7 @@ from app.api.dependencies.repositories import (
 from app.models.audit_log import AuditLogCreate, AuditLogDocument
 from app.models.internal_note import InternalNoteCreate, InternalNoteDocument
 from app.models.message import MessageChannel, MessageCreate, MessageDocument, SenderRole
-from app.models.notification import NotificationCreate
+from app.models.notification import NotificationCreate, NotificationDocument
 from app.models.ticket import (
     TicketDocument,
     TicketPriority,
@@ -43,6 +51,7 @@ from app.services.ai.control import SarvamControlService
 from app.services.ai.exceptions import SarvamServiceError
 from app.services.ai.prompts import EMPLOYEE_COPILOT_SYSTEM_PROMPT
 from app.services.ai.schemas import ChatMessageInput, EmployeeCopilotSuggestion
+from app.services.ai.translation import TranslationService
 from app.services.ai.translation import TranslationService
 
 router = APIRouter(prefix="/api/v1/employee", tags=["Employee"])
@@ -375,6 +384,35 @@ async def list_internal_notes(
     """List internal employee-only notes for an assigned ticket."""
     ticket = await _get_assigned_ticket(ticket_id, current_user.id, ticket_repo)
     return await note_repo.list_by_ticket(ticket.id)
+
+
+@router.get(
+    "/tickets/{ticket_id}/messages",
+    response_model=list[MessageDocument],
+)
+async def list_employee_ticket_messages(
+    ticket_id: str,
+    current_user: UserPublic = Depends(require_employee),
+    ticket_repo: TicketRepository = Depends(get_ticket_repository),
+    message_repo: MessageRepository = Depends(get_message_repository),
+) -> list[MessageDocument]:
+    """List customer/AI/employee messages for an assigned or open unassigned ticket."""
+    ticket = await ticket_repo.get_by_id(ticket_id)
+    if ticket is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ticket not found.",
+        )
+    is_assigned = ticket.assigned_employee_id == current_user.id
+    is_open_queue = (
+        ticket.assigned_employee_id is None and ticket.status == TicketStatus.OPEN
+    )
+    if not (is_assigned or is_open_queue):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not assigned to this ticket.",
+        )
+    return await message_repo.list_by_ticket(ticket.id, limit=100)
 
 
 @router.post(

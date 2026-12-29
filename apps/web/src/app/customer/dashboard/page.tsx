@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -18,7 +19,7 @@ import {
 } from "lucide-react";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { getInitials } from "@/lib/api/auth";
+import { getInitials, type AuthUser } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
 import {
   fetchCustomerNotifications,
@@ -52,30 +53,61 @@ import type {
 export default function CustomerDashboardPage() {
   return (
     <AuthGuard requiredRole="customer">
-      {(authUser) => (
-        <CustomerDashboardContent
-          userId={authUser.id}
-          user={{
-            initials: getInitials(authUser.full_name),
-            name: authUser.full_name,
-            roleLabel: "Customer Account",
-          }}
-        />
-      )}
+      {(authUser) => <CustomerDashboardContent initialProfile={authUser} />}
     </AuthGuard>
   );
 }
 
 const ACTIVE_CHAT_TICKET_KEY_PREFIX = "sevasetu_active_chat_ticket_id";
 
+function normalizeLanguageCode(raw?: string | null): LanguageCode {
+  const code = (raw ?? "en").trim().toLowerCase().split("-")[0];
+  return (code || "en") as LanguageCode;
+}
+
+function mapStatusToUi(status: BackendTicketStatus): ComplaintStatus {
+  if (status === "resolved" || status === "closed") return "Resolved";
+  if (status === "pending") return "Pending";
+  return "In Progress";
+}
+
+function mapTicketToComplaint(ticket: CustomerTicket): CustomerComplaint {
+  return {
+    id: ticket.id,
+    ticketCode: ticket.ticket_code,
+    summary: ticket.title,
+    orderId: ticket.order_ref ?? "—",
+    status: mapStatusToUi(ticket.status),
+    lastUpdated: new Date(ticket.updated_at).toLocaleDateString([], {
+      month: "short",
+      day: "numeric",
+    }),
+  };
+}
+
+function mapNotificationItem(n: CustomerNotification): NotificationItem {
+  return {
+    id: n.id,
+    message: n.message,
+    timestamp: new Date(n.created_at).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    isRead: n.is_read,
+    notificationType: n.notification_type,
+  };
+}
+
 function CustomerDashboardContent({
-  userId,
-  user,
+  initialProfile,
 }: {
-  userId: string;
-  user: { initials: string; name: string; roleLabel: string };
+  initialProfile: AuthUser;
 }) {
-  const storageKey = `${ACTIVE_CHAT_TICKET_KEY_PREFIX}:${userId}`;
+  const router = useRouter();
+  const [profile, setProfile] = useState<AuthUser | CustomerProfile>(
+    initialProfile
+  );
+  const storageKey = `${ACTIVE_CHAT_TICKET_KEY_PREFIX}:${profile.id}`;
   const [activeNavId, setActiveNavId] = useState("home");
   const [language, setLanguage] = useState<LanguageCode>(() =>
     normalizeLanguageCode(initialProfile.preferred_language)
@@ -107,7 +139,10 @@ function CustomerDashboardContent({
   const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
 
   useEffect(() => {
-    setActiveTicketId(window.sessionStorage.getItem(storageKey));
+    const id = setTimeout(() => {
+      setActiveTicketId(window.sessionStorage.getItem(storageKey));
+    }, 0);
+    return () => clearTimeout(id);
   }, [storageKey]);
 
   const [chatState, setChatState] = useState<{

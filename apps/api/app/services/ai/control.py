@@ -236,10 +236,16 @@ class SarvamControlService:
         user_id: str,
         operation: SarvamOperation,
         units: int = 1,
+        limit_override: int | None = None,
     ) -> None:
         """Enforce per-user and per-operation rate limits (MongoDB-backed when DB is present)."""
         settings = get_settings()
-        limit = max(1, self._limit_for_operation(operation))
+        limit = max(
+            1,
+            limit_override
+            if limit_override is not None
+            else self._limit_for_operation(operation),
+        )
         window_seconds = max(1, settings.sarvam_rate_limit_window_seconds)
         now_ts = int(time.time())
         bucket = now_ts // window_seconds

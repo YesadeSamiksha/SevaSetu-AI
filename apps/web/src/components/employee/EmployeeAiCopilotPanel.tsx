@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { motion } from "motion/react";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";

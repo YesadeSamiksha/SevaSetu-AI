@@ -340,17 +340,20 @@ export default function WidgetPage() {
 
   // Hydrate remembered visitor from localStorage
   useEffect(() => {
-    const stored = readStoredVisitor();
-    if (stored) {
-      setVisitor(stored);
-      setLanguage(stored.preferredLanguage ?? "en");
-      setNameInput(stored.name);
-      setEmailInput(stored.email);
-      setPhoneInput(stored.phone ?? "");
-      setOrderIdInput(stored.orderRef ?? "");
-      void loadTickets(stored.email, true);
-    }
-    setHydrated(true);
+    const timer = setTimeout(() => {
+      const stored = readStoredVisitor();
+      if (stored) {
+        setVisitor(stored);
+        setLanguage(stored.preferredLanguage ?? "en");
+        setNameInput(stored.name);
+        setEmailInput(stored.email);
+        setPhoneInput(stored.phone ?? "");
+        setOrderIdInput(stored.orderRef ?? "");
+        void loadTickets(stored.email, true);
+      }
+      setHydrated(true);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadTickets]);
 
   // Load ticket messages when activeTicketId changes

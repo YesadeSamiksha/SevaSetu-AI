@@ -43,17 +43,25 @@ import {
 } from "@/components/employee/EmployeeTicketQueue";
 import { EmployeeRecentActivity } from "@/components/employee/EmployeeRecentActivity";
 import { EmployeeAiCopilotPanel } from "@/components/employee/EmployeeAiCopilotPanel";
+import { EmployeeProfileModal } from "@/components/employee/EmployeeProfileModal";
 import { LiveQueuePanel } from "@/components/employee/LiveQueuePanel";
-import {
-  EMPLOYEE_NOTIFICATIONS,
-  INITIAL_EMPLOYEE_ACTIVITY,
-  INITIAL_EMPLOYEE_TICKETS,
-} from "@/lib/mock-employee-data";
 import type {
-  EmployeeActivityItem,
-  EmployeeTicket,
+  NotificationItem,
   SidebarNavItem,
 } from "@/types/dashboard";
+
+function mapEmployeeNotification(n: CustomerNotification): NotificationItem {
+  return {
+    id: n.id,
+    message: n.message,
+    timestamp: new Date(n.created_at).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    isRead: n.is_read,
+    notificationType: n.notification_type,
+  };
+}
 
 export default function EmployeeDashboardPage() {
   return (
@@ -113,16 +121,17 @@ function EmployeeDashboardContent({
     try {
       const [sumRes, tickRes, actRes] = await Promise.all([
         fetchEmployeeDashboardSummary(),
-        fetchEmployeeTickets({ limit: 50 }),
+        fetchEmployeeTickets(false),
         fetchEmployeeActivity(20),
       ]);
+      const items = tickRes as unknown as CustomerTicket[];
       setSummary(sumRes);
-      setTickets(tickRes.items);
+      setTickets(items);
       setActivity(actRes);
       setSelectedTicketId((prev) =>
-        prev && tickRes.items.some((t) => t.id === prev)
+        prev && items.some((t) => t.id === prev)
           ? prev
-          : tickRes.items[0]?.id ?? null
+          : items[0]?.id ?? null
       );
     } catch (err) {
       const msg = handleAuthOrError(err, "Unable to load employee workspace.");
@@ -136,18 +145,19 @@ function EmployeeDashboardContent({
     let cancelled = false;
     Promise.all([
       fetchEmployeeDashboardSummary(),
-      fetchEmployeeTickets({ limit: 50 }),
+      fetchEmployeeTickets(false),
       fetchEmployeeActivity(20),
       fetchEmployeeNotifications(),
     ])
       .then(([sumRes, tickRes, actRes, notifRes]) => {
         if (cancelled) return;
+        const items = tickRes as unknown as CustomerTicket[];
         setSummary(sumRes);
-        setTickets(tickRes.items);
+        setTickets(items);
         setActivity(actRes);
         setNotifications(notifRes.map(mapEmployeeNotification));
         setNotificationsError(null);
-        setSelectedTicketId(tickRes.items[0]?.id ?? null);
+        setSelectedTicketId(items[0]?.id ?? null);
         setLoadError(null);
       })
       .catch((err) => {
@@ -244,24 +254,115 @@ function EmployeeDashboardContent({
     { id: "activity", label: "Recent Activity", href: "#activity", icon: History },
   ];
 
-  const handleApplyResolution = (ticketId: string, editedReply: string) => {
-    setTickets((prev) =>
-      prev.map((t) =>
-        t.id === ticketId
-          ? { ...t, status: "Resolved", slaTimer: "Met", draftReply: editedReply }
-          : t
-      )
-    );
-    const newActivity: EmployeeActivityItem = {
-      id: `act-${activity.length + 1}`,
-      type: "resolved",
-      ticketId,
-      description: "resolved using AI-assisted reply.",
-      actor: `By ${user.name}`,
-      timestamp: "Just now",
-    };
-    setActivity((prev) => [newActivity, ...prev]);
-    toast.success(`Resolution applied to ${ticketId}`);
+  const dashboardUser = {
+    initials: getInitials(profile.full_name),
+    name: profile.full_name,
+    roleLabel: "Support Specialist",
+  };
+
+  const handleMarkNotificationRead = async (id: string) => {
+    if (markingNotifIdsRef.current.has(id)) return;
+    markingNotifIdsRef.current.add(id);
+    try {
+      await markEmployeeNotificationRead(id);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+      );
+    } catch (err) {
+      handleAuthOrError(err, "Unable to mark notification as read.");
+    } finally {
+      markingNotifIdsRef.current.delete(id);
+    }
+  };
+
+  const handleGenerateAiSuggestion = async (ticketId: string) => {
+    setIsGeneratingAi(true);
+    setActionError(null);
+    try {
+      const ctx = await fetchEmployeeTicketAiContext(ticketId, true);
+      setTicketContext(ctx);
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to generate AI suggestion.");
+      if (msg) setActionError(msg);
+    } finally {
+      setIsGeneratingAi(false);
+    }
+  };
+
+  const handleUpdateStatus = async (
+    ticketId: string,
+    nextStatus: BackendTicketStatus
+  ) => {
+    setIsUpdatingStatus(true);
+    setActionError(null);
+    try {
+      await updateEmployeeTicketStatus(ticketId, nextStatus);
+      toast.success(`Ticket status updated to ${nextStatus.replace("_", " ")}`);
+      await refreshAll();
+      const ctx = await fetchEmployeeTicketAiContext(ticketId, false);
+      setTicketContext(ctx);
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to update ticket status.");
+      if (msg) setActionError(msg);
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
+
+  const handleAddInternalNote = async (
+    ticketId: string,
+    noteText: string
+  ): Promise<boolean> => {
+    setIsAddingNote(true);
+    setActionError(null);
+    try {
+      await createEmployeeInternalNote(ticketId, noteText);
+      toast.success("Internal note added");
+      const ctx = await fetchEmployeeTicketAiContext(ticketId, false);
+      setTicketContext(ctx);
+      return true;
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to add internal note.");
+      if (msg) setActionError(msg);
+      return false;
+    } finally {
+      setIsAddingNote(false);
+    }
+  };
+
+  const handleSendReply = async (
+    ticketId: string,
+    replyText: string
+  ): Promise<boolean> => {
+    setIsSendingReply(true);
+    setActionError(null);
+    try {
+      await sendEmployeeReply(ticketId, replyText, true);
+      toast.success("Reply sent to customer");
+      const ctx = await fetchEmployeeTicketAiContext(ticketId, false);
+      setTicketContext(ctx);
+      return true;
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to send reply.");
+      if (msg) setActionError(msg);
+      return false;
+    } finally {
+      setIsSendingReply(false);
+    }
+  };
+
+  const handleSaveProfile = async (
+    payload: EmployeeProfileUpdatePayload
+  ): Promise<string | null> => {
+    try {
+      const updated = await updateEmployeeProfile(payload);
+      setProfile(updated);
+      toast.success("Routing profile updated");
+      return null;
+    } catch (err) {
+      const msg = handleAuthOrError(err, "Unable to update profile.");
+      return msg;
+    }
   };
 
   return (
@@ -327,7 +428,7 @@ function EmployeeDashboardContent({
             isLoadingContext ||
             Boolean(
               selectedTicketId &&
-                ticketContext?.ticket.id !== selectedTicketId &&
+                ticketContext?.ticket?.id !== selectedTicketId &&
                 !actionError
             )
           }

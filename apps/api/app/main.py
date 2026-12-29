@@ -8,8 +8,9 @@ from app.api.routes.auth import router as auth_router
 from app.api.routes.customer import router as customer_router
 from app.api.routes.employee import router as employee_router
 from app.api.routes.health import router as health_router
+from app.api.routes.ops import router as ops_router
 from app.api.routes.widget import router as widget_router
-from app.core.config import get_settings
+from app.core.config import get_settings, validate_runtime_settings
 from app.core.security import validate_jwt_settings
 from app.db.mongodb import db_manager
 
@@ -53,6 +54,7 @@ app.include_router(customer_router)
 app.include_router(employee_router)
 app.include_router(admin_router)
 app.include_router(widget_router)
+app.include_router(ops_router)
 
 
 @app.get("/", tags=["Root"])

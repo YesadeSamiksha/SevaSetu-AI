@@ -345,6 +345,7 @@ def employee_env(monkeypatch: pytest.MonkeyPatch):
             "other_ticket": other_ticket,
             "audit_repo": audit_repo,
             "notification_repo": notification_repo,
+            "notifications": notification_repo.notifications,
         }
 
     app.dependency_overrides.clear()
@@ -525,10 +526,10 @@ def test_employee_status_update_creates_customer_notification(
     res = client.patch(
         f"/api/v1/employee/tickets/{ticket1.id}/status",
         headers=t_emp1,
-        json={"status": "in_progress"},
+        json={"status": "resolved"},
     )
     assert res.status_code == 200
     assert len(notifications) == 1
     assert notifications[0].user_id == ticket1.customer_id
-    assert notifications[0].notification_type == "ticket_updated"
+    assert notifications[0].notification_type == "ticket_resolution"
     assert ticket1.ticket_code in notifications[0].message
